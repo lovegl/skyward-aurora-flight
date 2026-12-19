@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyward — Aurora Ring Run</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1026;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#eaf4ff}
+  #gl{position:fixed;inset:0;display:block}
+  .hidden{display:none!important}
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+  .panel{background:linear-gradient(160deg,rgba(8,18,38,.72),rgba(8,18,38,.45));border:1px solid rgba(140,210,255,.35);
+    border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.35),inset 0 0 18px rgba(64,160,255,.08);backdrop-filter:blur(3px)}
+  #compassWrap{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(520px,60vw);padding:6px 10px 4px;text-align:center}
+  #compass{display:block;width:100%;height:34px}
+  #scoreWrap{position:absolute;top:14px;left:16px;padding:10px 16px;min-width:190px}
+  #scoreWrap .label{font-size:11px;letter-spacing:.22em;color:#9fd0ff}
+  #score{font-size:34px;font-weight:800;line-height:1.05;color:#fff;text-shadow:0 0 14px rgba(255,190,80,.55)}
+  #ringsLine{font-size:15px;color:#ffd98a;font-weight:700}
+  #timeLine{font-size:13px;color:#bfe2ff}
+  #combo{font-size:13px;color:#7dffc4;font-weight:700;min-height:16px}
+  #objWrap{position:absolute;top:14px;right:16px;padding:10px 16px;text-align:right;max-width:300px}
+  #objTitle{font-size:11px;letter-spacing:.22em;color:#9fd0ff}
+  #objective{font-size:17px;font-weight:700;color:#fff}
+  #objDist{font-size:13px;color:#ffd98a}
+  .tape{position:absolute;top:50%;transform:translateY(-50%);width:86px;padding:8px 0 6px;text-align:center}
+  #speedTape{left:16px}#altTape{right:16px}
+  .tape canvas{display:block;margin:0 auto}
+  .tape .cap{font-size:10px;letter-spacing:.2em;color:#9fd0ff;margin-top:2px}
+  #dashWrap{position:absolute;left:16px;bottom:16px;padding:10px 12px;display:flex;gap:12px;align-items:center}
+  #gauges{display:block}
+  #throttleBox{width:26px;text-align:center}
+  #throttleTrack{height:118px;width:14px;margin:0 auto;border:1px solid rgba(140,210,255,.5);border-radius:7px;position:relative;background:rgba(4,10,24,.6);overflow:hidden}
+  #throttleFill{position:absolute;left:0;right:0;bottom:0;height:0%;background:linear-gradient(to top,#2ee6a8,#ffd23e,#ff7a3e)}
+  #throttleBox .cap{font-size:9px;letter-spacing:.14em;color:#9fd0ff;margin-top:4px}
+  #mapWrap{position:absolute;right:16px;bottom:16px;padding:8px}
+  #minimap{display:block;border-radius:8px}
+  #msg{position:absolute;top:24%;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .25s}
+  #msgMain{font-size:52px;font-weight:900;letter-spacing:.04em;color:#fff;text-shadow:0 0 26px rgba(255,180,60,.8),0 3px 0 rgba(0,0,0,.25)}
+  #msgSub{font-size:19px;font-weight:700;color:#ffe3a3;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #warn{position:absolute;bottom:24%;left:50%;transform:translateX(-50%);font-size:22px;font-weight:900;letter-spacing:.18em;color:#ff5d5d;
+    text-shadow:0 0 18px rgba(255,60,60,.8);opacity:0}
+  #ringArrow{position:absolute;width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;
+    border-bottom:22px solid #ffd23e;filter:drop-shadow(0 0 8px rgba(255,190,40,.9));opacity:0}
+  #crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:26px;height:26px;opacity:.85}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 58%,rgba(4,8,24,.42) 100%)}
+  #cockpitFrame{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;
+    background:
+      linear-gradient(to top,rgba(10,14,22,.96) 0 13%,transparent 22%),
+      radial-gradient(ellipse 120% 90% at 50% 42%,transparent 62%,rgba(8,10,16,.85) 88%)}
+  /* ---------- Menu / end screens ---------- */
+  .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:linear-gradient(to bottom,rgba(6,10,28,.18),rgba(6,10,28,.55) 78%);text-align:center;padding:20px}
+  .gameTitle{font-size:min(92px,13vw);font-weight:900;letter-spacing:.06em;line-height:.95;margin:0;
+    background:linear-gradient(180deg,#fff7e0,#ffd23e 55%,#ff8a3e);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 4px 22px rgba(255,150,40,.45))}
+  .gameSub{font-size:min(26px,4.4vw);letter-spacing:.52em;font-weight:700;color:#bfe6ff;margin:6px 0 4px;text-shadow:0 2px 14px rgba(0,0,0,.7)}
+  .tagline{color:#e8f4ff;font-size:16px;max-width:640px;text-shadow:0 2px 10px rgba(0,0,0,.8);margin:10px 0 18px}
+  .btn{pointer-events:auto;cursor:pointer;border:1px solid rgba(255,220,150,.8);color:#231303;font-weight:900;letter-spacing:.14em;
+    font-size:20px;padding:14px 46px;border-radius:999px;background:linear-gradient(180deg,#ffe9a8,#ffb63e);
+    box-shadow:0 8px 30px rgba(255,160,40,.45),inset 0 1px 0 #fff;transition:transform .12s,box-shadow .12s}
+  .btn:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 12px 38px rgba(255,160,40,.6),inset 0 1px 0 #fff}
+  .controls{margin-top:20px;display:grid;grid-template-columns:auto auto;gap:4px 18px;text-align:left;font-size:14px;
+    background:rgba(6,14,32,.55);border:1px solid rgba(140,210,255,.3);border-radius:14px;padding:14px 22px}
+  .controls b{color:#ffd98a;font-weight:800;text-align:right}
+  .controls span{color:#dceeff}
+  #endStats{font-size:20px;line-height:1.65;color:#eaf4ff;text-shadow:0 2px 10px rgba(0,0,0,.8);margin:8px 0 18px}
+  #endStats b{color:#ffd23e}
+  #grade{font-size:110px;font-weight:900;line-height:1;color:#ffd23e;text-shadow:0 0 40px rgba(255,180,40,.8)}
+  .small{font-size:13px;color:#a9cdec;margin-top:14px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+  #status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="Skyward Aurora Ring Run: a 3D flight game. Fly through the glowing rings over the island and land back on the runway."></canvas>
+<div id="vignette"></div>
+<div id="cockpitFrame"></div>
+
+<div id="hud" class="hidden">
+  <div id="compassWrap" class="panel"><canvas id="compass" width="500" height="34"></canvas></div>
+  <div id="scoreWrap" class="panel">
+    <div class="label">SCORE</div>
+    <div id="score">0</div>
+    <div id="ringsLine">RINGS 0 / 12</div>
+    <div id="timeLine">TIME 0:00.0</div>
+    <div id="combo"></div>
+  </div>
+  <div id="objWrap" class="panel">
+    <div id="objTitle">OBJECTIVE</div>
+    <div id="objective">Take off from runway 09</div>
+    <div id="objDist"></div>
+  </div>
+  <div id="speedTape" class="tape panel"><canvas id="speedCanvas" width="72" height="230"></canvas><div class="cap">KNOTS</div></div>
+  <div id="altTape" class="tape panel"><canvas id="altCanvas" width="72" height="230"></canvas><div class="cap">ALT · FT</div></div>
+  <div id="dashWrap" class="panel">
+    <canvas id="gauges" width="252" height="126"></canvas>
+    <div id="throttleBox"><div id="throttleTrack"><div id="throttleFill"></div></div><div class="cap">THR</div></div>
+  </div>
+  <div id="mapWrap" class="panel"><canvas id="minimap" width="168" height="168"></canvas></div>
+  <div id="msg"><div id="msgMain"></div><div id="msgSub"></div></div>
+  <div id="warn">STALL</div>
+  <div id="ringArrow"></div>
+  <svg id="crosshair" viewBox="0 0 26 26"><g stroke="#cfeeff" stroke-width="2" fill="none"><circle cx="13" cy="13" r="7" opacity=".7"/><path d="M13 0v6M13 20v6M0 13h6M20 13h6"/></g></svg>
+</div>
+
+<div id="menu" class="screen">
+  <h1 class="gameTitle">SKYWARD</h1>
+  <div class="gameSub">AURORA RING RUN</div>
+  <p class="tagline">Golden hour over Aurelia Island. Take off from runway 09, thread all
+  <b>12 sky-rings</b> in order, then bring her home and land. Fast, clean and low earns the big score.</p>
+  <button class="btn" id="startBtn">✈&nbsp; TAKE OFF</button>
+  <div class="controls">
+    <b>W / S</b><span>Throttle up / down</span>
+    <b>Mouse</b><span>Steer (move to pitch &amp; bank) — or arrow keys</span>
+    <b>A / D</b><span>Rudder</span>
+    <b>Shift / Ctrl</b><span>Boost / air-brake</span>
+    <b>B</b><span>Wheel brakes on the ground</span>
+    <b>C</b><span>Chase / cockpit camera</span>
+    <b>P</b><span>Pause</span><b>R</b><span>Restart</span><b>M</b><span>Mute</span>
+  </div>
+  <div class="small">Best with sound on · press Enter to fly</div>
+</div>
+
+<div id="endScreen" class="screen hidden">
+  <div id="grade">S</div>
+  <h1 class="gameTitle" style="font-size:min(56px,9vw)" id="endTitle">PERFECT LANDING</h1>
+  <div id="endStats"></div>
+  <button class="btn" id="againBtn">FLY AGAIN</button>
+  <div class="small">or press R</div>
+</div>
+
+<div id="pauseScreen" class="screen hidden" style="background:rgba(6,10,28,.45)">
+  <h1 class="gameTitle" style="font-size:54px">PAUSED</h1>
+  <p class="tagline">Press P to resume · R to restart</p>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script src="./vendor/three.min.js"></script>
+<script src="./src/world.js"></script>
+<script src="./src/plane.js"></script>
+<script src="./src/audio.js"></script>
+<script src="./src/hud.js"></script>
+<script src="./src/main.js"></script>
+</body>
+</html>

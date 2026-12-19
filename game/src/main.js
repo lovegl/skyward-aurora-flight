@@ -1,0 +1,602 @@
+// Skyward — Aurora Ring Run. A complete arcade flight game:
+// take off, thread 12 sky-rings in order around Aurelia Island, land home.
+// Keyboard + mouse, WebAudio sound, chase/cockpit cameras, no network use.
+'use strict';
+(function () {
+  var clamp = World.clamp, lerp = World.lerp;
+
+  // ---------------- renderer / scene ----------------
+  var canvas = document.getElementById('gl');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.14;
+
+  var scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xeebd96, 4200, 16500);
+  var camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.5, 40000);
+
+  var hemi = new THREE.HemisphereLight(0xbdd8ff, 0x8a6b4a, 0.6);
+  scene.add(hemi);
+  var sun = new THREE.DirectionalLight(0xffd9a8, 1.35);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.camera.left = -240; sun.shadow.camera.right = 240;
+  sun.shadow.camera.top = 240; sun.shadow.camera.bottom = -240;
+  sun.shadow.camera.near = 100; sun.shadow.camera.far = 6000;
+  sun.shadow.bias = -0.0006;
+  scene.add(sun); scene.add(sun.target);
+
+  var sky = World.buildSky(scene);
+  World.buildTerrain(scene);
+  var water = World.buildWater(scene);
+  World.buildRunway(scene);
+  var buildings = World.buildBuildings(scene);
+  World.buildVegetation(scene);
+  var clouds = World.buildClouds(scene);
+  var rings = World.buildRings(scene);
+  var planeMesh = Plane.build();
+  scene.add(planeMesh);
+
+  // ---------------- particles ----------------
+  var MAXP = 900;
+  var pGeo = new THREE.BufferGeometry();
+  var pPos = new Float32Array(MAXP * 3), pCol = new Float32Array(MAXP * 3);
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  var points = new THREE.Points(pGeo, new THREE.PointsMaterial({
+    size: 3.4, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }));
+  points.frustumCulled = false;
+  scene.add(points);
+  var particles = [];
+  function burst(pos, colorHex, count, speed, life, up) {
+    var c = new THREE.Color(colorHex);
+    for (var i = 0; i < count; i++) {
+      if (particles.length >= MAXP) particles.shift();
+      var th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+      var sp = speed * (0.35 + Math.random() * 0.85);
+      particles.push({
+        x: pos.x, y: pos.y, z: pos.z,
+        vx: Math.sin(ph) * Math.cos(th) * sp,
+        vy: Math.cos(ph) * sp + (up || 0),
+        vz: Math.sin(ph) * Math.sin(th) * sp,
+        life: life * (0.6 + Math.random() * 0.7), maxLife: life,
+        r: c.r, g: c.g, b: c.b, grav: -6
+      });
+    }
+  }
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.vy += p.grav * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    }
+    for (var j = 0; j < MAXP; j++) {
+      if (j < particles.length) {
+        var q = particles[j], f = Math.max(q.life / q.maxLife, 0);
+        pPos[j * 3] = q.x; pPos[j * 3 + 1] = q.y; pPos[j * 3 + 2] = q.z;
+        pCol[j * 3] = q.r * f; pCol[j * 3 + 1] = q.g * f; pCol[j * 3 + 2] = q.b * f;
+      } else {
+        pPos[j * 3 + 1] = -9999;
+      }
+    }
+    pGeo.attributes.position.needsUpdate = true;
+    pGeo.attributes.color.needsUpdate = true;
+  }
+
+  // ---------------- game state ----------------
+  var GEAR_H = 3.9;
+  var S = {};
+  function resetState() {
+    S = {
+      mode: 'menu',           // menu | fly | pause | crash | finish
+      pos: new THREE.Vector3(0, World.RUNWAY_Y + GEAR_H, 385),
+      heading: 0, pitch: 0.015, roll: 0,
+      speed: 0, throttle: 0, onGround: true, airborneOnce: false,
+      score: 0, ringsDone: 0, combo: 0, lastRingAt: -99,
+      time: 0, camMode: 'chase', shake: 0, endTimer: 0,
+      stall: false, warning: '', prevRingSide: null, nearMissArmed: true,
+      landingQuality: 0, crashed: false, propAngle: 0, stallBeepAt: 0,
+      objective: 'Take off from runway 09'
+    };
+    rings.forEach(function (r) { r.passed = false; });
+    particles.length = 0;
+  }
+  resetState();
+
+  var shotMode = null;
+  (function () {
+    var m = /[?&]shot=([a-z]+)/.exec(window.location.search);
+    if (m) shotMode = m[1];
+  })();
+
+  function applyShot(name) {
+    // Deterministic staged scenes for the entry screenshots: real renders of
+    // the game's own code and HUD, physics frozen.
+    if (name === 'menu') { S.mode = 'menu'; return; }
+    S.mode = 'fly'; S.onGround = false; S.airborneOnce = true;
+    document.getElementById('menu').classList.add('hidden');
+    HUD.show();
+    if (name === 'cover') {
+      S.pos.set(-654, 578, 1172);
+      S.heading = Math.atan2(-350 - S.pos.x, -(1400 - S.pos.z));
+      S.pitch = -0.015; S.roll = -0.27; S.speed = 71; S.throttle = 0.82;
+      S.score = 9850; S.ringsDone = 5; S.combo = 4; S.time = 132.4;
+      for (var j = 0; j < 5; j++) rings[j].passed = true;
+      S.objective = 'Thread ring 6 — over the ridge';
+    } else if (name === 'rings') {
+      S.pos.set(1330, 345, 1015);
+      S.heading = Math.atan2(1780 - S.pos.x, -(950 - S.pos.z));
+      S.pitch = -0.03; S.roll = 0.34; S.speed = 76; S.throttle = 0.86;
+      S.score = 13900; S.ringsDone = 7; S.combo = 5; S.time = 168.2;
+      for (var i = 0; i < 7; i++) rings[i].passed = true;
+      S.objective = 'Thread ring 8 — over the village';
+    } else if (name === 'landing') {
+      S.pos.set(6, 152, -770);
+      S.heading = Math.PI; // southbound, runway 27 ahead
+      S.pitch = -0.075; S.roll = 0.05; S.speed = 41; S.throttle = 0.34;
+      S.score = 22450; S.ringsDone = 12; S.combo = 0; S.time = 261.4;
+      rings.forEach(function (r) { r.passed = true; });
+      S.objective = 'Land on the runway to finish';
+    }
+    syncPlaneMesh(0);
+    updateCamera(10, true); // snap
+  }
+
+  // ---------------- input ----------------
+  var keys = {};
+  var mouse = { x: 0, y: 0, active: false };
+  window.addEventListener('keydown', function (ev) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].indexOf(ev.code) >= 0) ev.preventDefault();
+    keys[ev.code] = true;
+    if (ev.code === 'Enter' && S.mode === 'menu') startFlight();
+    if (ev.code === 'KeyR' && S.mode !== 'menu') { restart(); }
+    if (ev.code === 'KeyP') togglePause();
+    if (ev.code === 'KeyC' && S.mode === 'fly') toggleCamera();
+    if (ev.code === 'KeyM') {
+      var muted = GameAudio.toggleMute();
+      HUD.showMessage(muted ? 'SOUND OFF' : 'SOUND ON', '', 1.1);
+    }
+  });
+  window.addEventListener('keyup', function (ev) { keys[ev.code] = false; });
+  window.addEventListener('mousemove', function (ev) {
+    mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
+    mouse.active = true;
+  });
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+  document.getElementById('startBtn').addEventListener('click', startFlight);
+  document.getElementById('againBtn').addEventListener('click', restart);
+
+  function startFlight() {
+    GameAudio.init(); GameAudio.click();
+    resetState();
+    S.mode = 'fly';
+    document.getElementById('menu').classList.add('hidden');
+    document.getElementById('endScreen').classList.add('hidden');
+    HUD.show();
+    HUD.showMessage('RUNWAY 09 — CLEARED FOR TAKEOFF', 'W for full throttle, mouse to steer', 3.2);
+    syncPlaneMesh(0); updateCamera(10, true);
+  }
+  function restart() {
+    GameAudio.init(); GameAudio.click();
+    var cam = S.camMode;
+    resetState(); S.camMode = cam; S.mode = 'fly';
+    document.getElementById('endScreen').classList.add('hidden');
+    document.getElementById('pauseScreen').classList.add('hidden');
+    document.getElementById('menu').classList.add('hidden');
+    HUD.show();
+    HUD.showMessage('RUNWAY 09 — CLEARED FOR TAKEOFF', 'W for full throttle, mouse to steer', 3.2);
+    syncPlaneMesh(0); updateCamera(10, true);
+  }
+  function togglePause() {
+    if (S.mode === 'fly') {
+      S.mode = 'pause';
+      document.getElementById('pauseScreen').classList.remove('hidden');
+    } else if (S.mode === 'pause') {
+      S.mode = 'fly';
+      document.getElementById('pauseScreen').classList.add('hidden');
+    }
+  }
+  function toggleCamera() {
+    S.camMode = S.camMode === 'chase' ? 'cockpit' : 'chase';
+    document.getElementById('cockpitFrame').style.opacity = S.camMode === 'cockpit' ? '1' : '0';
+    HUD.showMessage(S.camMode === 'cockpit' ? 'COCKPIT VIEW' : 'CHASE VIEW', '', 1.1);
+  }
+
+  // ---------------- flight model ----------------
+  var _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  var _fwd = new THREE.Vector3(), _up = new THREE.Vector3(), _right = new THREE.Vector3();
+  function computeAxes() {
+    _euler.set(S.pitch, -S.heading, -S.roll);
+    planeMesh.quaternion.setFromEuler(_euler);
+    _fwd.set(0, 0, -1).applyQuaternion(planeMesh.quaternion);
+    _up.set(0, 1, 0).applyQuaternion(planeMesh.quaternion);
+    _right.set(1, 0, 0).applyQuaternion(planeMesh.quaternion);
+  }
+  function syncPlaneMesh(dt) {
+    planeMesh.position.copy(S.pos);
+    computeAxes();
+    var rpm = S.mode === 'menu' ? 0.14 : (0.18 + S.throttle * 0.82);
+    S.propAngle += dt * (6 + rpm * 95);
+    var ud = planeMesh.userData;
+    ud.prop.rotation.z = S.propAngle;
+    ud.blur.material.opacity = clamp((rpm - 0.3) * 0.5, 0, 0.34);
+    ud.prop.visible = rpm < 0.85;
+    var t = performance.now() / 1000;
+    ud.strobe.material.color.setScalar((t % 1.4) < 0.07 ? 3 : 0.25);
+    ud.navL.material.color.setRGB(1, 0.12, 0.12);
+    ud.navR.material.color.setRGB(0.12, 1, 0.3);
+  }
+
+  function dead(v, dz) { return Math.abs(v) < dz ? 0 : (v - Math.sign(v) * dz) / (1 - dz); }
+
+  function stepFlight(dt) {
+    S.time += dt;
+    // throttle
+    if (keys.KeyW) S.throttle += dt * 0.55;
+    if (keys.KeyS) S.throttle -= dt * 0.65;
+    S.throttle = clamp(S.throttle, 0, 1);
+    var boost = (keys.ShiftLeft || keys.ShiftRight) ? 1 : 0;
+    var airbrake = (keys.ControlLeft || keys.ControlRight) ? 1 : 0;
+
+    // control inputs: mouse position steers, arrows override
+    var pitchIn = mouse.active ? -dead(mouse.y, 0.07) : 0;   // mouse up = climb
+    var rollIn = mouse.active ? dead(mouse.x, 0.07) : 0;
+    if (keys.ArrowUp) pitchIn = 1;
+    if (keys.ArrowDown) pitchIn = -1;
+    if (keys.ArrowLeft) rollIn = -1;
+    if (keys.ArrowRight) rollIn = 1;
+    pitchIn = clamp(pitchIn, -1, 1); rollIn = clamp(rollIn, -1, 1);
+    var rudder = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+
+    var authority = clamp(S.speed / 46, 0.22, 1);
+    if (S.onGround) {
+      // steering with rudder; rotate only at flying speed
+      S.heading += rudder * dt * clamp(S.speed / 26, 0, 1) * 0.85;
+      S.roll = lerp(S.roll, 0, dt * 6);
+      if (S.speed > 27) {
+        S.pitch += pitchIn * dt * 0.85;
+        S.pitch = clamp(S.pitch, -0.02, 0.34);
+      } else {
+        S.pitch = lerp(S.pitch, 0.015, dt * 5);
+      }
+    } else {
+      S.pitch += pitchIn * dt * 1.12 * authority;
+      S.pitch = clamp(S.pitch, -1.15, 1.05);
+      var targetRoll = rollIn * 1.18;
+      S.roll += clamp(targetRoll - S.roll, -dt * 2.6, dt * 2.6);
+      // coordinated turn from bank + a little rudder
+      var turnRate = 9.81 * Math.tan(clamp(S.roll, -1.2, 1.2)) / Math.max(S.speed, 24) * 2.15;
+      S.heading += (turnRate + rudder * 0.22) * dt;
+    }
+
+    // speed: engine vs drag vs gravity along the flight path
+    var target = S.onGround ? S.throttle * 64
+      : 17 + S.throttle * 76 + boost * 24 - airbrake * 26;
+    target = Math.max(target, S.onGround ? 0 : 15);
+    S.speed += (target - S.speed) * dt * (S.onGround ? 0.4 : 0.24);
+    if (!S.onGround) S.speed -= Math.sin(S.pitch) * 12.5 * dt;
+    if (keys.KeyB && S.onGround) S.speed = Math.max(0, S.speed - dt * 26);
+    S.speed = clamp(S.speed, 0, 132);
+
+    computeAxes();
+    var prevPos = S.pos.clone();
+    S.pos.addScaledVector(_fwd, S.speed * dt);
+
+    // stall: too slow and airborne -> sink + nose drop + warning
+    S.stall = !S.onGround && S.speed < 27;
+    S.warning = '';
+    if (S.stall) {
+      S.pos.y -= (27 - S.speed) * 0.62 * dt;
+      S.pitch -= dt * 0.55 * clamp((27 - S.speed) / 10, 0, 1);
+      S.warning = 'STALL';
+      if (S.time - S.stallBeepAt > 0.55) { S.stallBeepAt = S.time; GameAudio.stallWarn(); }
+    }
+    var distC = Math.sqrt(S.pos.x * S.pos.x + S.pos.z * S.pos.z);
+    if (distC > 7200) S.warning = 'TURN BACK — LEAVING THE ISLAND';
+    if (S.pos.y > 1500) { S.pos.y = 1500; S.warning = 'CEILING 4,900 FT'; }
+
+    // ground contact
+    var groundY = World.terrainHeight(S.pos.x, S.pos.z) + GEAR_H;
+    if (S.onGround) {
+      S.pos.y = groundY;
+      if (S.speed > 33 && S.pitch > 0.13) {
+        S.onGround = false;
+        if (!S.airborneOnce) {
+          S.airborneOnce = true;
+          HUD.showMessage('AIRBORNE', 'Follow the golden pillar to ring 1', 2.6);
+        }
+        S.pos.y = groundY + 0.4;
+      }
+    } else if (S.pos.y <= groundY) {
+      touchdown(prevPos, groundY);
+    }
+
+    checkRing(prevPos);
+    GameAudio.update(S.throttle, S.speed, true);
+  }
+
+  function onRunway(x, z) {
+    return Math.abs(x) < World.RUNWAY_HALF_WID + 6 && Math.abs(z) < World.RUNWAY_HALF_LEN + 30;
+  }
+  function touchdown(prevPos, groundY) {
+    computeAxes();
+    var vspeed = _fwd.y * S.speed;
+    var terrainH = groundY - GEAR_H;
+    var slope = Math.abs(World.terrainHeight(S.pos.x + 22, S.pos.z) - terrainH) +
+                Math.abs(World.terrainHeight(S.pos.x, S.pos.z + 22) - terrainH);
+    var hard = vspeed < -13.5 || Math.abs(S.roll) > 0.52 || S.pitch < -0.14 || S.pitch > 0.6;
+    var rough = slope > 13 && !onRunway(S.pos.x, S.pos.z);
+    var waterHit = terrainH < 1.5;
+    S.pos.y = groundY;
+    if (hard || rough || waterHit) {
+      crash(waterHit ? 'DITCHED IN THE SEA' : (rough ? 'ROUGH TERRAIN' : 'HARD IMPACT'));
+      return;
+    }
+    // a landing
+    var quality = clamp(1 - Math.abs(vspeed) / 11, 0, 1);
+    if (onRunway(S.pos.x, S.pos.z)) quality = clamp(quality + 0.25, 0, 1);
+    S.landingQuality = Math.max(S.landingQuality, quality);
+    S.onGround = true;
+    S.pitch = 0.015; S.roll = 0;
+    GameAudio.touchdown(quality);
+    burst(new THREE.Vector3(S.pos.x, groundY - GEAR_H + 1, S.pos.z), 0xd8cfc0, 26, 9, 0.9, 3);
+    if (S.ringsDone >= rings.length && onRunway(S.pos.x, S.pos.z)) {
+      HUD.showMessage(quality > 0.8 ? 'GREASED IT!' : 'TOUCHDOWN',
+        'Brake with B and roll to a stop', 2.8);
+    } else if (S.airborneOnce) {
+      HUD.showMessage('TOUCHDOWN', onRunway(S.pos.x, S.pos.z)
+        ? 'Back on the runway — throttle up to fly again'
+        : 'Off-field landing — careful taking off again', 2.8);
+    }
+  }
+
+  function crash(reason) {
+    S.mode = 'crash'; S.crashed = true; S.endTimer = 0; S.shake = 1.4;
+    burst(S.pos, 0xff8a3e, 130, 30, 1.6, 14);
+    burst(S.pos, 0xffd23e, 80, 20, 1.1, 10);
+    burst(S.pos, 0x555c66, 70, 12, 2.6, 16);
+    GameAudio.crash();
+    GameAudio.update(0, 0, false);
+    HUD.showMessage('CRASHED', reason, 3);
+    S.crashReason = reason;
+  }
+
+  function checkRing(prevPos) {
+    if (S.ringsDone >= rings.length || S.onGround) return;
+    var ring = rings[S.ringsDone];
+    var sidePrev = prevPos.clone().sub(ring.pos).dot(ring.normal);
+    var sideNow = S.pos.clone().sub(ring.pos).dot(ring.normal);
+    var dist = S.pos.distanceTo(ring.pos);
+    if (sidePrev < 0 && sideNow >= 0) {
+      var t = sidePrev / (sidePrev - sideNow);
+      var cross = prevPos.clone().lerp(S.pos, t);
+      var off = cross.distanceTo(ring.pos);
+      if (off < World.RING_RADIUS - 2) {
+        ring.passed = true;
+        S.ringsDone++;
+        S.combo = (S.time - S.lastRingAt < 16) ? S.combo + 1 : 1;
+        S.lastRingAt = S.time;
+        var centre = Math.round(clamp(1 - off / World.RING_RADIUS, 0, 1) * 500);
+        var gained = Math.round((1000 + centre) * (1 + (S.combo - 1) * 0.25));
+        S.score += gained;
+        burst(ring.pos, 0xffd23e, 90, 26, 1.3, 0);
+        burst(ring.pos, 0x2ee6a8, 50, 18, 1.1, 0);
+        GameAudio.ring(S.combo);
+        if (S.ringsDone >= rings.length) {
+          HUD.showMessage('ALL 12 RINGS!', 'Now land on the runway to finish', 3.4);
+          S.objective = 'Land on the runway to finish';
+        } else {
+          HUD.showMessage('RING ' + S.ringsDone + ' / 12  +' + gained.toLocaleString('en-US'),
+            centre > 380 ? 'Dead centre!' : (S.combo > 1 ? 'Combo ×' + S.combo : ''), 1.9);
+          S.objective = 'Thread ring ' + (S.ringsDone + 1) + ' of 12';
+        }
+        S.nearMissArmed = true;
+        return;
+      }
+    }
+    // near miss feedback
+    if (dist < World.RING_RADIUS + 30 && dist > World.RING_RADIUS && S.nearMissArmed && sideNow > 0) {
+      S.nearMissArmed = false;
+      S.combo = 0;
+      GameAudio.miss();
+      HUD.showMessage('SO CLOSE!', 'Circle back through the golden ring', 1.8);
+    }
+    if (dist > World.RING_RADIUS + 160) S.nearMissArmed = true;
+  }
+
+  function checkFinish(dt) {
+    if (S.mode !== 'fly') return;
+    if (S.ringsDone >= rings.length && S.onGround && onRunway(S.pos.x, S.pos.z) && S.speed < 7) {
+      S.mode = 'finish'; S.endTimer = 0;
+      var timeBonus = Math.max(0, Math.round((300 - S.time) * 22));
+      var landingBonus = Math.round(S.landingQuality * 2500);
+      S.score += timeBonus + landingBonus;
+      S.timeBonus = timeBonus; S.landingBonus = landingBonus;
+      GameAudio.fanfare();
+      burst(S.pos.clone().add(new THREE.Vector3(0, 14, 0)), 0xffd23e, 120, 30, 1.8, 12);
+      burst(S.pos.clone().add(new THREE.Vector3(0, 14, 0)), 0x2ee6a8, 90, 24, 1.6, 10);
+    }
+  }
+
+  function showEnd() {
+    var grade, title;
+    if (S.crashed) {
+      grade = '✕'; title = 'FLIGHT OVER';
+    } else {
+      grade = S.score >= 26000 ? 'S' : S.score >= 22000 ? 'A' : S.score >= 18000 ? 'B' : 'C';
+      title = S.landingQuality > 0.85 ? 'PERFECT LANDING' : 'HOME SAFE';
+    }
+    document.getElementById('grade').textContent = grade;
+    document.getElementById('endTitle').textContent = title;
+    var lines = 'Score <b>' + S.score.toLocaleString('en-US') + '</b>' +
+      ' · Rings <b>' + S.ringsDone + ' / 12</b>' +
+      ' · Time <b>' + HUD.fmtTime(S.time) + '</b>';
+    if (!S.crashed) {
+      lines += '<br>Time bonus <b>+' + (S.timeBonus || 0).toLocaleString('en-US') + '</b>' +
+        ' · Landing bonus <b>+' + (S.landingBonus || 0).toLocaleString('en-US') + '</b>';
+    } else {
+      lines += '<br>' + (S.crashReason || '') + ' — the Kestrel will fly again.';
+    }
+    document.getElementById('endStats').innerHTML = lines;
+    document.getElementById('endScreen').classList.remove('hidden');
+  }
+
+  // ---------------- camera ----------------
+  var camPos = new THREE.Vector3(60, 40, 470);
+  function updateCamera(dt, snap) {
+    computeAxes();
+    var targetPos, lookAt;
+    if (S.mode === 'menu') {
+      camera.up.set(0, 1, 0);
+      var t = performance.now() / 1000;
+      var a = shotMode ? 0.72 : t * 0.14;
+      targetPos = new THREE.Vector3(S.pos.x + Math.sin(a) * 58, S.pos.y + 17 + Math.sin(t * 0.3) * 4,
+        S.pos.z + Math.cos(a) * 58);
+      lookAt = S.pos.clone().add(new THREE.Vector3(0, 3, -6));
+      camPos.lerp(targetPos, snap ? 1 : 1 - Math.exp(-dt * 2.2));
+      camera.position.copy(camPos);
+      camera.lookAt(lookAt);
+      camera.fov = lerp(camera.fov, 58, Math.min(dt, 0.05) * 3);
+      camera.updateProjectionMatrix();
+      return;
+    }
+    if (S.camMode === 'cockpit') {
+      targetPos = S.pos.clone().addScaledVector(_up, 2.35).addScaledVector(_fwd, 0.6);
+      camPos.copy(targetPos);
+      camera.position.copy(camPos);
+      lookAt = S.pos.clone().addScaledVector(_fwd, 120).addScaledVector(_up, 4);
+      camera.up.copy(_up);
+      camera.lookAt(lookAt);
+      camera.fov = lerp(camera.fov, 70, Math.min(dt, 0.05) * 4);
+    } else {
+      // chase: behind along heading, lifted; keeps horizon mostly level
+      var back = new THREE.Vector3(-Math.sin(S.heading), 0, Math.cos(S.heading));
+      var dist = 33 + S.speed * 0.05;
+      targetPos = S.pos.clone().addScaledVector(back, dist)
+        .add(new THREE.Vector3(0, 8.5 - Math.sin(S.pitch) * 9, 0));
+      var minY = World.terrainHeight(targetPos.x, targetPos.z) + 3;
+      if (targetPos.y < minY) targetPos.y = minY;
+      camPos.lerp(targetPos, snap ? 1 : 1 - Math.exp(-dt * 4.2));
+      camera.position.copy(camPos);
+      if (S.shake > 0) {
+        camera.position.x += (Math.random() - 0.5) * S.shake * 2.2;
+        camera.position.y += (Math.random() - 0.5) * S.shake * 2.2;
+      }
+      camera.up.set(Math.sin(-S.roll * 0.35), 1, 0).normalize();
+      lookAt = S.pos.clone().addScaledVector(_fwd, 42).add(new THREE.Vector3(0, 2.5, 0));
+      camera.lookAt(lookAt);
+      camera.fov = lerp(camera.fov, 62 + clamp(S.speed / 132, 0, 1) * 13, Math.min(dt, 0.05) * 3);
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  // ---------------- HUD feed ----------------
+  var _proj = new THREE.Vector3();
+  function updateHUD() {
+    var headingDeg = ((S.heading * 180 / Math.PI) % 360 + 360) % 360;
+    var altFt = Math.max(S.pos.y - World.RUNWAY_Y, 0) * 3.281;
+    var objectiveDist = '';
+    if (S.ringsDone < rings.length) {
+      var ring = rings[S.ringsDone];
+      objectiveDist = Math.round(S.pos.distanceTo(ring.pos)) + ' m to ring ' + (S.ringsDone + 1);
+      // edge arrow toward the next ring when it is off-centre
+      _proj.copy(ring.pos).project(camera);
+      var behind = _proj.z > 1;
+      var sx = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+      var sy = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+      var cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+      var dx = sx - cx, dy = sy - cy;
+      if (behind) { dx = -dx; dy = window.innerHeight * 0.3; }
+      var d = Math.sqrt(dx * dx + dy * dy);
+      var showArrow = d > 190 && S.mode === 'fly';
+      if (showArrow) {
+        var r = Math.min(window.innerWidth, window.innerHeight) * 0.36;
+        HUD.setRingArrow(cx + dx / d * r, cy + dy / d * r,
+          Math.atan2(dy, dx) * 180 / Math.PI + 90, true);
+      } else HUD.setRingArrow(0, 0, 0, false);
+    } else {
+      objectiveDist = Math.round(Math.sqrt(S.pos.x * S.pos.x + S.pos.z * S.pos.z)) + ' m to the airfield';
+      HUD.setRingArrow(0, 0, 0, false);
+    }
+    computeAxes();
+    HUD.update({
+      score: S.score, ringsDone: S.ringsDone, ringsTotal: rings.length,
+      time: S.time, combo: S.combo, objective: S.objective,
+      objectiveDist: objectiveDist, throttle: S.throttle,
+      headingDeg: headingDeg, knots: S.speed * 1.944, altFt: altFt,
+      pitch: S.pitch, roll: S.roll,
+      vsiFpm: _fwd.y * S.speed * 196.85,
+      stall: S.stall || !!S.warning, warning: S.warning,
+      planeMap: { x: S.pos.x, z: S.pos.z, heading: S.heading },
+      ringsMap: rings.map(function (r, i) {
+        return { x: r.pos.x, z: r.pos.z,
+          state: r.passed ? 'done' : (i === S.ringsDone ? 'next' : 'todo') };
+      })
+    });
+  }
+
+  // ---------------- main loop ----------------
+  var last = performance.now();
+  var elapsed = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = clamp((now - last) / 1000, 0, 0.05);
+    last = now;
+    elapsed += dt;
+
+    if (!shotMode) {
+      if (S.mode === 'fly') { stepFlight(dt); checkFinish(dt); }
+      else if (S.mode === 'crash' || S.mode === 'finish') {
+        S.endTimer += dt;
+        S.speed = Math.max(0, S.speed - dt * 30);
+        if (S.endTimer > 1.7 && document.getElementById('endScreen').classList.contains('hidden')) showEnd();
+      }
+      if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 1.6);
+    }
+
+    syncPlaneMesh(shotMode ? dt * 0.6 : dt);
+    updateParticles(dt);
+    HUD.tickMessage(dt);
+
+    // ring states + gentle rotation of the next ring's chevrons
+    rings.forEach(function (r, i) {
+      World.setRingState(r, r.passed ? 'done' : (i === S.ringsDone ? 'next' : 'todo'), elapsed);
+    });
+    // lighthouse lamp pulse, drifting clouds, water shimmer
+    var lamp = buildings.userData.lighthouseLamp;
+    if (lamp) lamp.material.color.setScalar(0.75 + 0.45 * Math.sin(elapsed * 2.2));
+    clouds.children.forEach(function (c, i) {
+      c.position.x += dt * (2.2 + (i % 5) * 0.5);
+      if (c.position.x > 8200) c.position.x = -8200;
+    });
+    water.material.opacity = 0.9 + Math.sin(elapsed * 0.7) * 0.03;
+    sky.position.copy(camera.position);
+
+    // sun + shadow frustum follow the plane
+    sun.position.copy(S.pos).addScaledVector(World.SUN_DIR, 2600);
+    sun.target.position.copy(S.pos);
+
+    updateCamera(dt, !!shotMode);
+    if (S.mode !== 'menu') updateHUD();
+    renderer.render(scene, camera);
+  }
+
+  window.__skyward = { camera: camera, state: function () { return S; } };
+  if (shotMode) applyShot(shotMode);
+  syncPlaneMesh(0);
+  updateCamera(10, true);
+  if (S.mode !== 'menu') updateHUD();
+  requestAnimationFrame(frame);
+})();
