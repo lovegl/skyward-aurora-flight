@@ -99,6 +99,14 @@ var Plane = (function () {
       var ail = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 0.85), accent);
       ail.position.set(8.2 * sign, -0.58, 0.28);
       group.add(ail);
+      // bold racing stripes across the top of each wing, readable from the chase cam
+      [3.4, 5.6].forEach(function (off, k) {
+        var stripeTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 2.5 - k * 0.35),
+          k ? new THREE.MeshPhongMaterial({ color: 0x148f7a, shininess: 90 }) : accent);
+        stripeTop.position.set(off * sign + 0.9 * sign, -0.46, -1.45);
+        stripeTop.rotation.y = -0.05 * sign;
+        group.add(stripeTop);
+      });
       return w;
     }
     wing(1); wing(-1);
@@ -128,7 +136,9 @@ var Plane = (function () {
     finFlash.rotation.x = 0.18;
     group.add(finFlash);
 
-    // landing gear: nose wheel + mains with spats
+    // retractable landing gear: nose wheel + mains with spats (G toggles it)
+    var gearGroup = new THREE.Group();
+    group.add(gearGroup);
     function wheel(x, y, z, r) {
       var g = new THREE.Group();
       var tyre = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.42, 10, 18), dark);
@@ -138,7 +148,7 @@ var Plane = (function () {
       var spat = new THREE.Mesh(new THREE.SphereGeometry(r * 1.45, 12, 10), accent);
       spat.scale.set(0.55, 0.85, 1.7); spat.position.y = r * 0.55; spat.castShadow = true; g.add(spat);
       g.position.set(x, y, z);
-      group.add(g);
+      gearGroup.add(g);
       return g;
     }
     wheel(0, -2.85, -5.4, 0.78);
@@ -147,7 +157,7 @@ var Plane = (function () {
     [[0, -5.4], [3.1, -0.7], [-3.1, -0.7]].forEach(function (p) {
       var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.9, 8), metal);
       leg.position.set(p[0], -1.9, p[1]);
-      group.add(leg);
+      gearGroup.add(leg);
     });
 
     // exhaust stubs + pitot
@@ -169,7 +179,7 @@ var Plane = (function () {
       new THREE.MeshBasicMaterial({ color: 0xffffff }));
     strobe.position.set(0, 4.15, 8.3); group.add(strobe);
 
-    group.userData = { prop: prop, blur: blur, navL: navL, navR: navR, strobe: strobe };
+    group.userData = { prop: prop, blur: blur, navL: navL, navR: navR, strobe: strobe, gear: gearGroup };
     return group;
   }
 

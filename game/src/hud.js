@@ -4,7 +4,7 @@
 var HUD = (function () {
   var el = {};
   ['compass', 'speedCanvas', 'altCanvas', 'gauges', 'minimap', 'score', 'ringsLine',
-   'timeLine', 'combo', 'objective', 'objDist', 'throttleFill', 'msg', 'msgMain',
+   'timeLine', 'combo', 'windLine', 'objective', 'objDist', 'throttleFill', 'msg', 'msgMain',
    'msgSub', 'warn', 'ringArrow', 'hud', 'status'].forEach(function (id) {
     el[id] = document.getElementById(id);
   });
@@ -236,6 +236,7 @@ var HUD = (function () {
     el.ringsLine.textContent = 'RINGS ' + s.ringsDone + ' / ' + s.ringsTotal;
     el.timeLine.textContent = 'TIME ' + fmtTime(s.time);
     el.combo.textContent = s.combo > 1 ? 'COMBO ×' + s.combo : '';
+    el.windLine.textContent = (s.windLabel || 'WIND CALM') + ' · GEAR ' + (s.gearDown ? 'DOWN' : 'UP');
     el.objective.textContent = s.objective;
     el.objDist.textContent = s.objectiveDist;
     el.throttleFill.style.height = Math.round(s.throttle * 100) + '%';

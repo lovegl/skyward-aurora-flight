@@ -53,26 +53,46 @@ var World = (function () {
 
   var SUN_DIR = new THREE.Vector3(-0.62, 0.30, -0.72).normalize();
 
-  function buildSky(scene) {
-    var geo = new THREE.SphereGeometry(16000, 32, 18);
+  function buildAuroraSky(scene) {
+    var geo = new THREE.SphereGeometry(16000, 40, 24);
     var mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: SUN_DIR } },
+      uniforms: { sunDir: { value: SUN_DIR }, uTime: { value: 0 }, uAurora: { value: 1.0 } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position);' +
         ' gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: [
-        'varying vec3 vDir; uniform vec3 sunDir;',
+        'varying vec3 vDir; uniform vec3 sunDir; uniform float uTime; uniform float uAurora;',
+        'float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }',
         'void main(){',
-        ' float h = clamp(vDir.y, -0.12, 1.0);',
-        ' vec3 zen = vec3(0.13,0.30,0.62);',
-        ' vec3 mid = vec3(0.45,0.62,0.86);',
-        ' vec3 hor = vec3(1.00,0.72,0.45);',
-        ' vec3 col = mix(hor, mid, smoothstep(0.0,0.20,h));',
-        ' col = mix(col, zen, smoothstep(0.16,0.75,h));',
-        ' float s = max(dot(normalize(vDir), sunDir), 0.0);',
-        ' col += vec3(1.0,0.55,0.22) * pow(s, 14.0) * 0.42;',   // warm glow
-        ' col += vec3(1.0,0.75,0.42) * pow(s, 160.0) * 0.85;',   // inner halo
-        ' col += vec3(1.0,0.92,0.78) * smoothstep(0.99955,0.99985,s) * 2.0;', // disc
+        ' vec3 d = normalize(vDir);',
+        ' float h = clamp(d.y, -0.12, 1.0);',
+        ' vec3 zen = vec3(0.05,0.12,0.38);',
+        ' vec3 mid = vec3(0.20,0.42,0.78);',
+        ' vec3 hor = vec3(1.00,0.62,0.32);',
+        ' vec3 col = mix(hor, mid, smoothstep(-0.02,0.11,h));',
+        ' col = mix(col, zen, smoothstep(0.10,0.62,h));',
+        ' float s = max(dot(d, sunDir), 0.0);',
+        ' col += vec3(1.0,0.48,0.18) * pow(s, 7.0) * 0.55;',    // sunset wash
+        ' col += vec3(1.0,0.62,0.26) * pow(s, 42.0) * 0.75;',   // warm glow
+        ' col += vec3(1.0,0.80,0.48) * pow(s, 240.0) * 1.15;',  // inner halo
+        ' col += vec3(1.0,0.94,0.82) * smoothstep(0.99945,0.99982,s) * 2.4;', // disc
+        // stars fading in overhead, away from the sunset
+        ' vec3 cell = floor(d * 220.0);',
+        ' float star = step(0.9975, hash(cell)) * smoothstep(0.25,0.75,h) * (1.0 - pow(s,3.0));',
+        ' col += vec3(0.85,0.92,1.0) * star * (0.55 + 0.45 * sin(uTime * 2.0 + hash(cell + 7.0) * 40.0));',
+        // aurora ribbons: two flowing curtains of green/teal/violet light
+        ' float az = atan(d.x, d.z);',
+        ' for (int i = 0; i < 2; i++) {',
+        '   float fi = float(i);',
+        '   float wave = sin(az * (2.0 + fi) + uTime * (0.10 + fi * 0.05) + fi * 2.4)',
+        '              + 0.55 * sin(az * 5.0 - uTime * 0.07 + fi * 1.3);',
+        '   float centre = 0.33 + fi * 0.16 + wave * 0.05;',
+        '   float band = exp(-pow((h - centre) * (7.5 - fi * 1.6), 2.0));',
+        '   float rays = 0.82 + 0.18 * sin(az * 46.0 + wave * 4.0 + uTime * 0.35);',
+        '   vec3 acol = mix(vec3(0.10,0.95,0.55), vec3(0.15,0.55,1.0), clamp((h - centre) * 3.0 + 0.5, 0.0, 1.0));',
+        '   acol = mix(acol, vec3(0.62,0.25,0.95), smoothstep(0.55,0.95,h) * 0.55);',
+        '   col += acol * band * rays * (0.40 - fi * 0.11) * uAurora * smoothstep(0.05,0.22,h);',
+        ' }',
         ' gl_FragColor = vec4(col, 1.0); }'
       ].join('\n')
     });
@@ -91,14 +111,16 @@ var World = (function () {
   }
 
   function buildTerrain(scene) {
-    var SIZE = 15000, SEG = 205;
+    var SIZE = 15000, SEG = 250;
     var geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
     geo.rotateX(-Math.PI / 2);
     var pos = geo.attributes.position;
     var colors = new Float32Array(pos.count * 3);
-    var cSand = new THREE.Color(0xe8cf9a), cGrass = new THREE.Color(0x478c3c),
-        cForest = new THREE.Color(0x22602f), cRock = new THREE.Color(0x7d7468),
-        cSnow = new THREE.Color(0xf4f7fb), cSea = new THREE.Color(0x9a8a68),
+    var cSand = new THREE.Color(0xf0d9a0), cGrass = new THREE.Color(0x2f7d36),
+        cForest = new THREE.Color(0x14532d), cRock = new THREE.Color(0x6e6257),
+        cSnow = new THREE.Color(0xffffff), cSea = new THREE.Color(0x8a7a58),
+        cFieldGold = new THREE.Color(0xc9922e), cFieldGreen = new THREE.Color(0x5f9e3e),
+        cMeadow = new THREE.Color(0x3d8f47),
         tmp = new THREE.Color();
     for (var i = 0; i < pos.count; i++) {
       var x = pos.getX(i), z = pos.getZ(i);
@@ -109,9 +131,17 @@ var World = (function () {
       if (h < 2.5) tmp.copy(cSea).lerp(cSand, smoothstep(-8, 2.5, h));
       else if (h < 9) tmp.copy(cSand);
       else {
-        tmp.copy(cGrass).lerp(cForest, smoothstep(0.35, 0.75, n));
-        tmp.lerp(cRock, smoothstep(190, 330, h) * 0.7);
-        tmp.lerp(cSnow, smoothstep(360, 470, h));
+        tmp.copy(cGrass).lerp(cForest, smoothstep(0.32, 0.78, n));
+        tmp.lerp(cMeadow, smoothstep(0.62, 0.9, fbm(x * 0.0011 - 8.0, z * 0.0011 + 4.0, 3)) * 0.55);
+        // patchwork farm fields on the gentle lowland near the village and airfield
+        var field = fbm(x * 0.00042 + 12.0, z * 0.00042 - 9.0, 2);
+        var lowland = smoothstep(120, 45, h) * smoothstep(0.52, 0.66, field);
+        if (lowland > 0.02) {
+          var plot = hash2(Math.floor(x / 260), Math.floor(z / 260));
+          tmp.lerp(plot > 0.55 ? cFieldGold : cFieldGreen, lowland * 0.8);
+        }
+        tmp.lerp(cRock, smoothstep(170, 310, h) * 0.75);
+        tmp.lerp(cSnow, smoothstep(320, 440, h));
       }
       tmp.lerp(cRock, smoothstep(16, 34, slope) * 0.85);
       var v = 0.92 + n * 0.16;
@@ -126,12 +156,46 @@ var World = (function () {
     return mesh;
   }
 
-  function buildWater(scene) {
-    var geo = new THREE.PlaneGeometry(30000, 30000, 1, 1);
+  function buildSunGlitterWater(scene) {
+    var geo = new THREE.PlaneGeometry(30000, 30000, 96, 96);
     geo.rotateX(-Math.PI / 2);
-    var mat = new THREE.MeshPhongMaterial({
-      color: 0x12557f, specular: 0xffc98a, shininess: 180,
-      transparent: true, opacity: 0.92
+    var mat = new THREE.ShaderMaterial({
+      transparent: true, fog: false,
+      uniforms: { uTime: { value: 0 }, sunDir: { value: SUN_DIR } },
+      vertexShader: [
+        'varying vec3 vWorld; uniform float uTime;',
+        'void main(){ vec4 wp = modelMatrix * vec4(position, 1.0);',
+        ' wp.y += sin(wp.x * 0.012 + uTime * 0.9) * cos(wp.z * 0.010 - uTime * 0.7) * 1.1;',
+        ' vWorld = wp.xyz;',
+        ' gl_Position = projectionMatrix * viewMatrix * wp; }'
+      ].join('\n'),
+      fragmentShader: [
+        'varying vec3 vWorld; uniform float uTime; uniform vec3 sunDir;',
+        'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }',
+        'float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+        ' return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),',
+        '            mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }',
+        'void main(){',
+        ' vec2 p = vWorld.xz;',
+        ' float n1 = noise(p * 0.020 + vec2(uTime * 0.55, uTime * 0.32));',
+        ' float n2 = noise(p * 0.055 - vec2(uTime * 0.38, -uTime * 0.61));',
+        ' float n3 = noise(p * 0.16 + vec2(-uTime * 0.9, uTime * 0.7));',
+        ' vec3 deep = vec3(0.03,0.22,0.42);',
+        ' vec3 shallow = vec3(0.05,0.42,0.58);',
+        ' vec3 col = mix(deep, shallow, n1 * 0.65 + n2 * 0.35);',
+        ' vec3 viewDir = normalize(cameraPosition - vWorld);',
+        ' float fres = pow(1.0 - max(viewDir.y, 0.0), 2.2);',
+        ' col = mix(col, vec3(0.98,0.55,0.28), fres * 0.42);',   // sunset reflection
+        ' vec3 nrm = normalize(vec3((n2 - 0.5) * 0.55 + (n3 - 0.5) * 0.3, 1.0,',
+        '                           (n1 - 0.5) * 0.55 + (n3 - 0.5) * 0.3));',
+        ' vec3 hv = normalize(viewDir + sunDir);',
+        ' float spec = pow(max(dot(nrm, hv), 0.0), 260.0);',
+        ' col += vec3(1.0,0.66,0.30) * spec * 2.6;',              // sun glitter path
+        ' col += vec3(0.75,0.95,0.85) * smoothstep(0.86,0.98,n3) * 0.10;', // foam flecks
+        ' float dist = length(cameraPosition - vWorld);',
+        ' col = mix(col, vec3(0.93,0.62,0.40), smoothstep(4200.0, 16500.0, dist) * 0.75);',
+        ' gl_FragColor = vec4(col, 0.96); }'
+      ].join('\n')
     });
     var mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 0;
@@ -200,10 +264,13 @@ var World = (function () {
 
   function buildBuildings(scene) {
     var group = new THREE.Group();
-    var wall = new THREE.MeshLambertMaterial({ color: 0xe8e2d4 });
-    var wall2 = new THREE.MeshLambertMaterial({ color: 0xc9d4de });
-    var roof = new THREE.MeshLambertMaterial({ color: 0xb5502f });
-    var roof2 = new THREE.MeshLambertMaterial({ color: 0x37506b });
+    var wall = new THREE.MeshLambertMaterial({ color: 0xf6ead2 });
+    var wall2 = new THREE.MeshLambertMaterial({ color: 0xcfe0ee });
+    var wall3 = new THREE.MeshLambertMaterial({ color: 0xf3c6a5 });
+    var wall4 = new THREE.MeshLambertMaterial({ color: 0xd8ecc8 });
+    var roof = new THREE.MeshLambertMaterial({ color: 0xc0392b });
+    var roof2 = new THREE.MeshLambertMaterial({ color: 0x2e4a6b });
+    var roof3 = new THREE.MeshLambertMaterial({ color: 0xe67e22 });
     function house(x, z, w, d, h, wm, rm, ry) {
       var g = new THREE.Group();
       var body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wm);
@@ -238,7 +305,7 @@ var World = (function () {
     group.add(tower);
     // village on the east shore
     var seed = 11;
-    for (var i = 0; i < 26; i++) {
+    for (var i = 0; i < 52; i++) {
       seed = (seed * 16807) % 2147483647;
       var a = (seed / 2147483647) * Math.PI * 2;
       seed = (seed * 16807) % 2147483647;
@@ -247,8 +314,33 @@ var World = (function () {
       var h = terrainHeight(x, z);
       if (h < 6 || h > 120) continue;
       house(x, z, 22 + (i % 3) * 7, 18 + (i % 4) * 5, 13 + (i % 3) * 4,
-        i % 2 ? wall : wall2, i % 3 ? roof : roof2, a);
+        [wall, wall2, wall3, wall4][i % 4], [roof, roof2, roof3][i % 3], a);
     }
+    // village church with a tall spire, the landmark over the east shore
+    var church = new THREE.Group();
+    var nave = new THREE.Mesh(new THREE.BoxGeometry(30, 22, 52), wall);
+    nave.position.y = 11; nave.castShadow = true; church.add(nave);
+    var naveRoof = new THREE.Mesh(new THREE.ConeGeometry(30, 16, 4), roof2);
+    naveRoof.position.y = 30; naveRoof.rotation.y = Math.PI / 4;
+    naveRoof.scale.set(0.72, 1, 1.28); naveRoof.castShadow = true; church.add(naveRoof);
+    var steeple = new THREE.Mesh(new THREE.BoxGeometry(13, 44, 13), wall);
+    steeple.position.set(0, 22, -30); steeple.castShadow = true; church.add(steeple);
+    var spire = new THREE.Mesh(new THREE.ConeGeometry(10, 30, 4),
+      new THREE.MeshLambertMaterial({ color: 0x1f6f5b }));
+    spire.position.set(0, 59, -30); spire.rotation.y = Math.PI / 4;
+    spire.castShadow = true; church.add(spire);
+    var churchClock = new THREE.Mesh(new THREE.CircleGeometry(4.2, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfff3c4 }));
+    churchClock.position.set(0, 38, -36.8); churchClock.rotation.y = Math.PI;
+    church.add(churchClock);
+    church.position.set(1760, terrainHeight(1760, 900), 900);
+    church.rotation.y = 0.5;
+    group.add(church);
+    // harbour pier reaching into the bay below the village
+    var pier = new THREE.Mesh(new THREE.BoxGeometry(16, 4, 320),
+      new THREE.MeshLambertMaterial({ color: 0x7a5c3e }));
+    pier.position.set(2260, 3, 980); pier.rotation.y = 0.35;
+    group.add(pier);
     // lighthouse on the north-west point
     var lx = -1980, lz = -1650, ly = Math.max(terrainHeight(lx, lz), 4);
     var lh = new THREE.Group();
@@ -279,7 +371,7 @@ var World = (function () {
     var spots = [], seed = 1234567;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
     var tries = 0;
-    while (spots.length < 2400 && tries < 30000) {
+    while (spots.length < 3400 && tries < 42000) {
       tries++;
       var a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 3300;
       var x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -299,7 +391,9 @@ var World = (function () {
       v.set(p[0], p[1] - 0.5, p[2]); sc.set(p[3], p[3] * (0.9 + (i % 5) * 0.08), p[3]);
       m.compose(v, q, sc);
       trunks.setMatrixAt(i, m); crowns.setMatrixAt(i, m);
-      col.setHSL(0.33 + (i % 7) * 0.008, 0.5, 0.24 + (i % 5) * 0.03);
+      if (i % 11 === 0) col.setHSL(0.07 + (i % 3) * 0.015, 0.78, 0.38);       // autumn gold
+      else if (i % 17 === 0) col.setHSL(0.98, 0.55, 0.42);                    // blossom pink
+      else col.setHSL(0.32 + (i % 7) * 0.009, 0.58, 0.20 + (i % 5) * 0.032);
       crowns.setColorAt(i, col);
     });
     crowns.castShadow = false;
@@ -342,9 +436,9 @@ var World = (function () {
     var group = new THREE.Group();
     var seed = 987654;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
-    for (var i = 0; i < 90; i++) {
+    for (var i = 0; i < 130; i++) {
       var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false,
-        opacity: 0.34 + rnd() * 0.3 });
+        opacity: 0.30 + rnd() * 0.34, color: 0xffe2c4 });
       var sp = new THREE.Sprite(mat);
       var a = rnd() * Math.PI * 2, r = 700 + rnd() * 6500;
       sp.position.set(Math.cos(a) * r, 780 + rnd() * 640, Math.sin(a) * r);
@@ -383,9 +477,14 @@ var World = (function () {
       var look = new THREE.Vector3(def.look[0], def.look[1], def.look[2]);
       var normal = look.clone().sub(pos).normalize();
       var torus = new THREE.Mesh(
-        new THREE.TorusGeometry(RING_RADIUS, 2.6, 12, 48),
+        new THREE.TorusGeometry(RING_RADIUS, 3.6, 14, 56),
         new THREE.MeshBasicMaterial({ color: 0x3d7ea6 }));
       group.add(torus);
+      var halo = new THREE.Mesh(
+        new THREE.TorusGeometry(RING_RADIUS, 8.5, 12, 56),
+        new THREE.MeshBasicMaterial({ color: 0xffc93e, transparent: true, opacity: 0.0,
+          depthWrite: false }));
+      group.add(halo);
       var inner = new THREE.Mesh(
         new THREE.TorusGeometry(RING_RADIUS - 5, 0.9, 8, 48),
         new THREE.MeshBasicMaterial({ color: 0x9fd8f2, transparent: true, opacity: 0.7 }));
@@ -408,7 +507,7 @@ var World = (function () {
       group.position.copy(pos);
       group.lookAt(look);
       scene.add(group);
-      rings.push({ group: group, torus: torus, inner: inner, pillar: pillar,
+      rings.push({ group: group, torus: torus, inner: inner, pillar: pillar, halo: halo,
                    pos: pos, normal: normal, index: i, passed: false });
     });
     return rings;
@@ -421,6 +520,7 @@ var World = (function () {
       ring.torus.material.color.setRGB(1, 0.72 + pulse * 0.2, 0.12);
       ring.inner.material.color.setRGB(1, 0.95, 0.6);
       ring.inner.material.opacity = 0.95;
+      ring.halo.material.opacity = 0.16 + pulse * 0.14;
       ring.pillar.visible = true;
       ring.pillar.material.opacity = 0.07 + pulse * 0.06;
       var s = 1 + pulse * 0.035;
@@ -429,15 +529,177 @@ var World = (function () {
       ring.torus.material.color.setHex(0x2ee6a8);
       ring.inner.material.color.setHex(0xb8ffe2);
       ring.inner.material.opacity = 0.35;
+      ring.halo.material.opacity = 0.05;
+      ring.halo.material.color.setHex(0x2ee6a8);
       ring.pillar.visible = false;
       ring.group.scale.set(1, 1, 1);
     } else {
       ring.torus.material.color.setHex(0x2f6f96);
       ring.inner.material.color.setHex(0x7fc4e8);
       ring.inner.material.opacity = 0.45;
+      ring.halo.material.opacity = 0.0;
+      ring.halo.material.color.setHex(0xffc93e);
       ring.pillar.visible = false;
       ring.group.scale.set(1, 1, 1);
     }
+  }
+
+  // ---- ambient life: balloons, sailboats, wind turbines, bird flocks -------
+  function buildHotAirBalloons(scene) {
+    var group = new THREE.Group();
+    var palettes = [[0xe8432f, 0xffd23e], [0x2e7fd9, 0xffffff], [0x8e44ad, 0xff9fd0],
+                    [0x16a085, 0xf6e58d], [0xe67e22, 0x2e4a6b]];
+    var spots = [[-1250, 640, -900], [1050, 720, 350], [2150, 580, -650],
+                 [-80, 745, 1900], [350, 660, -2150]];
+    spots.forEach(function (p, i) {
+      var balloon = new THREE.Group();
+      var tex = canvasTexture(256, 128, function (g, w, h) {
+        for (var k = 0; k < 12; k++) {
+          g.fillStyle = '#' + new THREE.Color(palettes[i][k % 2]).getHexString();
+          g.fillRect(k * w / 12, 0, w / 12 + 1, h);
+        }
+        g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(0, h * 0.44, w, h * 0.12);
+      });
+      var envelope = new THREE.Mesh(new THREE.SphereGeometry(42, 24, 18),
+        new THREE.MeshLambertMaterial({ map: tex }));
+      envelope.scale.y = 1.18; envelope.castShadow = true;
+      balloon.add(envelope);
+      var basket = new THREE.Mesh(new THREE.BoxGeometry(15, 13, 15),
+        new THREE.MeshLambertMaterial({ color: 0x8a5a33 }));
+      basket.position.y = -62; balloon.add(basket);
+      [-1, 1].forEach(function (sx) {
+        [-1, 1].forEach(function (sz) {
+          var rope = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 30, 4),
+            new THREE.MeshBasicMaterial({ color: 0x333333 }));
+          rope.position.set(sx * 8, -44, sz * 8);
+          rope.rotation.z = sx * 0.32; rope.rotation.x = -sz * 0.32;
+          balloon.add(rope);
+        });
+      });
+      balloon.position.set(p[0], p[1], p[2]);
+      balloon.userData = { baseY: p[1], phase: i * 1.7, drift: 3 + i };
+      group.add(balloon);
+    });
+    scene.add(group);
+    return group;
+  }
+
+  function buildSailboatsAndHarbor(scene) {
+    var group = new THREE.Group();
+    var hullCols = [0xf4f6f8, 0xe8432f, 0x2e7fd9, 0xffd23e, 0x16a085, 0xf4f6f8, 0x8e44ad, 0xe67e22];
+    for (var i = 0; i < 9; i++) {
+      var boat = new THREE.Group();
+      var hull = new THREE.Mesh(new THREE.CylinderGeometry(4, 1.6, 26, 8),
+        new THREE.MeshLambertMaterial({ color: hullCols[i % hullCols.length] }));
+      hull.rotation.x = Math.PI / 2; hull.scale.x = 0.62; hull.position.y = 2;
+      boat.add(hull);
+      var mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 34, 6),
+        new THREE.MeshLambertMaterial({ color: 0x6b4a2f }));
+      mast.position.y = 19; boat.add(mast);
+      var sailShape = new THREE.Shape();
+      sailShape.moveTo(0, 0); sailShape.lineTo(0, 30); sailShape.lineTo(15, 1); sailShape.closePath();
+      var sail = new THREE.Mesh(new THREE.ShapeGeometry(sailShape),
+        new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+      sail.position.set(0.4, 5, 0); sail.rotation.y = Math.PI / 2;
+      boat.add(sail);
+      var jibShape = new THREE.Shape();
+      jibShape.moveTo(0, 0); jibShape.lineTo(0, 24); jibShape.lineTo(-10, 1); jibShape.closePath();
+      var jib = new THREE.Mesh(new THREE.ShapeGeometry(jibShape),
+        new THREE.MeshLambertMaterial({ color: 0xffe9a8, side: THREE.DoubleSide }));
+      jib.position.set(-0.4, 5, 0); jib.rotation.y = Math.PI / 2;
+      boat.add(jib);
+      var a = i * 2.4 + 0.6, r = 3350 + (i % 3) * 480;
+      boat.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      boat.rotation.y = a + 1.2;
+      boat.userData = { phase: i * 1.3, heading: a + 1.2 };
+      group.add(boat);
+    }
+    scene.add(group);
+    return group;
+  }
+
+  function buildWindTurbines(scene) {
+    var group = new THREE.Group();
+    var white = new THREE.MeshLambertMaterial({ color: 0xf2f5f8 });
+    [[-1450, 1050], [-1150, 1350], [-820, 1600], [1250, 1750], [1580, 1500], [-1850, 420]]
+      .forEach(function (p, i) {
+        var turbine = new THREE.Group();
+        var towerH = 95;
+        var tower = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 4.2, towerH, 10), white);
+        tower.position.y = towerH / 2; tower.castShadow = true;
+        turbine.add(tower);
+        var rotor = new THREE.Group();
+        rotor.position.set(0, towerH, 5);
+        for (var b = 0; b < 3; b++) {
+          var blade = new THREE.Mesh(new THREE.BoxGeometry(2.4, 42, 0.7), white);
+          blade.position.y = 21;
+          var holder = new THREE.Group();
+          holder.add(blade); holder.rotation.z = b * Math.PI * 2 / 3;
+          rotor.add(holder);
+        }
+        var hub = new THREE.Mesh(new THREE.SphereGeometry(3.4, 10, 8), white);
+        rotor.add(hub);
+        turbine.add(rotor);
+        turbine.position.set(p[0], terrainHeight(p[0], p[1]) - 2, p[1]);
+        turbine.rotation.y = 0.7 + i * 0.22;
+        turbine.userData = { rotor: rotor, speed: 0.55 + (i % 3) * 0.14 };
+        group.add(turbine);
+      });
+    scene.add(group);
+    return group;
+  }
+
+  function buildBirdFlocks(scene) {
+    var group = new THREE.Group();
+    var mat = new THREE.MeshBasicMaterial({ color: 0x22304a, side: THREE.DoubleSide });
+    for (var f = 0; f < 3; f++) {
+      var flock = new THREE.Group();
+      for (var i = 0; i < 9; i++) {
+        var bird = new THREE.Group();
+        [-1, 1].forEach(function (side) {
+          var wing = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.8), mat);
+          wing.position.x = side * 3.4;
+          wing.rotation.z = side * 0.42;
+          bird.add(wing);
+        });
+        var row = Math.ceil(i / 2), side2 = i === 0 ? 0 : (i % 2 ? 1 : -1);
+        bird.position.set(side2 * row * 15, -row * 1.6, row * 17);
+        flock.add(bird);
+      }
+      flock.userData = { radius: 1500 + f * 650, height: 520 + f * 130,
+                         speed: 0.016 + f * 0.004, phase: f * 2.2 };
+      group.add(flock);
+    }
+    scene.add(group);
+    return group;
+  }
+
+  function animateAmbientLife(life, t, dt) {
+    life.balloons.children.forEach(function (b) {
+      b.position.y = b.userData.baseY + Math.sin(t * 0.24 + b.userData.phase) * 22;
+      b.position.x += Math.sin(t * 0.05 + b.userData.phase) * dt * b.userData.drift;
+      b.rotation.y += dt * 0.03;
+    });
+    life.boats.children.forEach(function (boat) {
+      boat.position.y = Math.sin(t * 0.8 + boat.userData.phase) * 1.1;
+      boat.rotation.z = Math.sin(t * 0.62 + boat.userData.phase) * 0.045;
+      boat.position.x += Math.sin(boat.userData.heading) * dt * 3.2;
+      boat.position.z += Math.cos(boat.userData.heading) * dt * 3.2;
+    });
+    life.turbines.children.forEach(function (turbine) {
+      turbine.userData.rotor.rotation.z += dt * turbine.userData.speed * 2.4;
+    });
+    life.flocks.children.forEach(function (flock) {
+      var u = flock.userData, a = t * u.speed + u.phase;
+      flock.position.set(Math.cos(a) * u.radius, u.height + Math.sin(t * 0.4 + u.phase) * 26,
+                         Math.sin(a) * u.radius);
+      flock.rotation.y = -a;
+      flock.children.forEach(function (bird, i) {
+        bird.children.forEach(function (wing, w) {
+          wing.rotation.z = (w === 0 ? -1 : 1) * (0.42 + Math.sin(t * 7 + i) * 0.38);
+        });
+      });
+    });
   }
 
   return {
@@ -445,7 +707,13 @@ var World = (function () {
     RUNWAY_Y: RUNWAY_Y, RUNWAY_HALF_LEN: RUNWAY_HALF_LEN, RUNWAY_HALF_WID: RUNWAY_HALF_WID,
     RING_RADIUS: RING_RADIUS, SUN_DIR: SUN_DIR,
     clamp: clamp, lerp: lerp, smoothstep: smoothstep,
-    buildSky: buildSky, buildTerrain: buildTerrain, buildWater: buildWater,
+    buildSky: buildAuroraSky, buildAuroraSky: buildAuroraSky,
+    buildTerrain: buildTerrain, buildWater: buildSunGlitterWater,
+    buildSunGlitterWater: buildSunGlitterWater,
+    buildHotAirBalloons: buildHotAirBalloons,
+    buildSailboatsAndHarbor: buildSailboatsAndHarbor,
+    buildWindTurbines: buildWindTurbines, buildBirdFlocks: buildBirdFlocks,
+    animateAmbientLife: animateAmbientLife,
     buildRunway: buildRunway, buildBuildings: buildBuildings,
     buildVegetation: buildVegetation, buildClouds: buildClouds,
     buildRings: buildRings, setRingState: setRingState

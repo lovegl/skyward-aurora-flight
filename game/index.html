@@ -20,6 +20,7 @@
   #ringsLine{font-size:15px;color:#ffd98a;font-weight:700}
   #timeLine{font-size:13px;color:#bfe2ff}
   #combo{font-size:13px;color:#7dffc4;font-weight:700;min-height:16px}
+  #windLine{font-size:12px;color:#a9d8ff;font-weight:700;letter-spacing:.06em}
   #objWrap{position:absolute;top:14px;right:16px;padding:10px 16px;text-align:right;max-width:300px}
   #objTitle{font-size:11px;letter-spacing:.22em;color:#9fd0ff}
   #objective{font-size:17px;font-weight:700;color:#fff}
@@ -47,7 +48,7 @@
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,transparent 58%,rgba(4,8,24,.42) 100%)}
   #cockpitFrame{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;transition:opacity .3s;
     background:
-      linear-gradient(to top,rgba(10,14,22,.96) 0 13%,transparent 22%),
+      linear-gradient(to top,rgba(10,14,22,.92) 0 7%,transparent 15%),
       radial-gradient(ellipse 120% 90% at 50% 42%,transparent 62%,rgba(8,10,16,.85) 88%)}
   /* ---------- Menu / end screens ---------- */
   .screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -69,6 +70,13 @@
   #endStats b{color:#ffd23e}
   #grade{font-size:110px;font-weight:900;line-height:1;color:#ffd23e;text-shadow:0 0 40px rgba(255,180,40,.8)}
   .small{font-size:13px;color:#a9cdec;margin-top:14px;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+  .modes{display:flex;gap:10px;margin:2px 0 16px;flex-wrap:wrap;justify-content:center}
+  .modeChip{pointer-events:auto;cursor:pointer;text-align:left;color:#eaf4ff;border:1px solid rgba(140,210,255,.45);
+    background:rgba(6,14,32,.62);border-radius:14px;padding:10px 16px;min-width:168px;transition:transform .12s,border-color .12s}
+  .modeChip:hover{transform:translateY(-2px)}
+  .modeChip.sel{border-color:#ffd23e;background:rgba(64,42,6,.72);box-shadow:0 0 22px rgba(255,190,60,.35)}
+  .modeChip b{display:block;font-size:16px;letter-spacing:.08em;color:#ffe9a8}
+  .modeChip span{font-size:12.5px;color:#cfe6ff;line-height:1.35}
   #status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 </style>
 </head>
@@ -85,6 +93,7 @@
     <div id="ringsLine">RINGS 0 / 12</div>
     <div id="timeLine">TIME 0:00.0</div>
     <div id="combo"></div>
+    <div id="windLine">WIND CALM · GEAR DOWN</div>
   </div>
   <div id="objWrap" class="panel">
     <div id="objTitle">OBJECTIVE</div>
@@ -107,8 +116,14 @@
 <div id="menu" class="screen">
   <h1 class="gameTitle">SKYWARD</h1>
   <div class="gameSub">AURORA RING RUN</div>
-  <p class="tagline">Golden hour over Aurelia Island. Take off from runway 09, thread all
-  <b>12 sky-rings</b> in order, then bring her home and land. Fast, clean and low earns the big score.</p>
+  <p class="tagline">Sunset and aurora over Aurelia Island — balloons, sailboats and wind turbines
+  below. Take off from runway 09, thread all <b>12 sky-rings</b> in order, then bring her home
+  and land. Fast, clean and low earns the big score.</p>
+  <div class="modes" role="group" aria-label="Flight mode">
+    <button class="modeChip sel" id="modeDawn"><b>🌅 DAWN PATROL</b><span>Calm air, golden light. The classic 12-ring circuit.</span></button>
+    <button class="modeChip" id="modeAurora"><b>🌌 AURORA NIGHT</b><span>Full aurora curtains, lit instruments, score ×1.25.</span></button>
+    <button class="modeChip" id="modeStorm"><b>⛈ STORM RUN</b><span>Gusting crosswinds and turbulence. Score ×1.6.</span></button>
+  </div>
   <button class="btn" id="startBtn">✈&nbsp; TAKE OFF</button>
   <div class="controls">
     <b>W / S</b><span>Throttle up / down</span>
@@ -116,6 +131,8 @@
     <b>A / D</b><span>Rudder</span>
     <b>Shift / Ctrl</b><span>Boost / air-brake</span>
     <b>B</b><span>Wheel brakes on the ground</span>
+    <b>G</b><span>Landing gear up / down (gear up = faster)</span>
+    <b>1 / 2 / 3</b><span>Dawn Patrol / Aurora Night / Storm Run</span>
     <b>C</b><span>Chase / cockpit camera</span>
     <b>P</b><span>Pause</span><b>R</b><span>Restart</span><b>M</b><span>Mute</span>
   </div>

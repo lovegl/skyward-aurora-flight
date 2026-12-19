@@ -5,19 +5,28 @@
 [![reward](https://make.fun/badge/best-flight-game-20261219-1200/lovegl/skyward-aurora-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 
 **Skyward — Aurora Ring Run.** A complete 3D arcade flight game in the browser.
-Golden hour over Aurelia Island: take off from runway 09 in the Kestrel, a
+Sunset and aurora over Aurelia Island: take off from runway 09 in the Kestrel, a
 low-wing sport plane, thread all 12 glowing sky-rings in order — past the
-lighthouse, over the ridge, above the village — then bring her home and land
-on the runway. Centre hits and fast combos build the score; time and landing
-quality finish it. Chase and cockpit cameras, a full glass-cockpit HUD
-(compass tape, speed/altitude tapes, attitude indicator, altimeter, minimap),
-procedural island terrain with sea, forest, village and lighthouse, and a
-fully synthesised WebAudio soundscape (engine, wind, ring chimes). Static
-files only, no network requests, keyboard + mouse.
+lighthouse, over the ridge and its wind turbines, above the village, church and
+harbour — then bring her home and land on the runway. Hot-air balloons drift
+overhead, sailboats cross the sun-glitter sea, and bird flocks wheel through
+the aurora curtains. Centre hits and fast combos build the score; time and
+landing quality finish it, with medals and a saved best score.
+
+Three flight modes: **Dawn Patrol** (calm golden light), **Aurora Night**
+(full aurora, score x1.25) and **Storm Run** (gusting crosswinds and
+turbulence, score x1.6). Gusting wind, retractable landing gear (gear up is
+faster; landing gear-up ends badly), wingtip contrails, chase and cockpit
+cameras, and a full glass-cockpit HUD (compass tape, speed/altitude tapes,
+attitude indicator, altimeter, wind and gear readouts, minimap). Procedural
+island terrain with patchwork fields, forest, village and lighthouse, shader
+sky and sea, and a fully synthesised WebAudio soundscape (engine, wind, ring
+chimes). Static files only, no network requests, keyboard + mouse.
 
 Controls: **W/S** throttle · **mouse** or **arrow keys** steer · **A/D**
-rudder · **Shift/Ctrl** boost/air-brake · **B** wheel brakes · **C** camera ·
-**P** pause · **R** restart · **M** mute.
+rudder · **Shift/Ctrl** boost/air-brake · **B** wheel brakes · **G** landing
+gear · **1/2/3** flight mode · **C** camera · **P** pause · **R** restart ·
+**M** mute.
 
 ## Run it
 
