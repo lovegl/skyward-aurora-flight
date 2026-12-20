@@ -57,41 +57,47 @@ var World = (function () {
     var geo = new THREE.SphereGeometry(16000, 40, 24);
     var mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: SUN_DIR }, uTime: { value: 0 }, uAurora: { value: 1.0 } },
+      uniforms: { sunDir: { value: SUN_DIR }, uTime: { value: 0 }, uAurora: { value: 1.0 }, uNight: { value: 0 } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position);' +
         ' gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: [
-        'varying vec3 vDir; uniform vec3 sunDir; uniform float uTime; uniform float uAurora;',
+        'varying vec3 vDir; uniform vec3 sunDir; uniform float uTime; uniform float uAurora; uniform float uNight;',
         'float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }',
         'void main(){',
         ' vec3 d = normalize(vDir);',
         ' float h = clamp(d.y, -0.12, 1.0);',
-        ' vec3 zen = vec3(0.05,0.12,0.38);',
-        ' vec3 mid = vec3(0.20,0.42,0.78);',
-        ' vec3 hor = vec3(1.00,0.62,0.32);',
+        ' vec3 zen = mix(vec3(0.05,0.12,0.38), vec3(0.008,0.02,0.09), uNight);',
+        ' vec3 mid = mix(vec3(0.20,0.42,0.78), vec3(0.02,0.07,0.22), uNight);',
+        ' vec3 hor = mix(vec3(1.00,0.62,0.32), vec3(0.05,0.14,0.28), uNight);',
         ' vec3 col = mix(hor, mid, smoothstep(-0.02,0.11,h));',
         ' col = mix(col, zen, smoothstep(0.10,0.62,h));',
         ' float s = max(dot(d, sunDir), 0.0);',
-        ' col += vec3(1.0,0.48,0.18) * pow(s, 7.0) * 0.55;',    // sunset wash
-        ' col += vec3(1.0,0.62,0.26) * pow(s, 42.0) * 0.75;',   // warm glow
-        ' col += vec3(1.0,0.80,0.48) * pow(s, 240.0) * 1.15;',  // inner halo
-        ' col += vec3(1.0,0.94,0.82) * smoothstep(0.99945,0.99982,s) * 2.4;', // disc
+        ' float dayF = 1.0 - uNight * 0.92;',
+        ' col += vec3(1.0,0.48,0.18) * pow(s, 7.0) * 0.55 * dayF;',    // sunset wash
+        ' col += vec3(1.0,0.62,0.26) * pow(s, 42.0) * 0.75 * dayF;',   // warm glow
+        ' col += vec3(1.0,0.80,0.48) * pow(s, 240.0) * 1.15 * dayF;',  // inner halo
+        ' col += vec3(1.0,0.94,0.82) * smoothstep(0.99945,0.99982,s) * 2.4 * dayF;', // disc
+        // moon with a soft halo, rising over the south-east sea at night
+        ' vec3 moonDir = normalize(vec3(0.52, 0.40, 0.50));',
+        ' float md = max(dot(d, moonDir), 0.0);',
+        ' col += vec3(0.75,0.85,1.0) * pow(md, 90.0) * 0.35 * uNight;',
+        ' col += vec3(0.92,0.96,1.0) * smoothstep(0.99955,0.99985,md) * 1.9 * uNight;',
         // stars fading in overhead, away from the sunset
         ' vec3 cell = floor(d * 220.0);',
-        ' float star = step(0.9975, hash(cell)) * smoothstep(0.25,0.75,h) * (1.0 - pow(s,3.0));',
-        ' col += vec3(0.85,0.92,1.0) * star * (0.55 + 0.45 * sin(uTime * 2.0 + hash(cell + 7.0) * 40.0));',
+        ' float star = step(0.9975 - uNight * 0.004, hash(cell)) * smoothstep(0.10,0.55,h) * (1.0 - pow(s,3.0) * dayF);',
+        ' col += vec3(0.85,0.92,1.0) * star * (0.55 + 0.45 * sin(uTime * 2.0 + hash(cell + 7.0) * 40.0)) * (0.7 + uNight * 0.9);',
         // aurora ribbons: two flowing curtains of green/teal/violet light
         ' float az = atan(d.x, d.z);',
         ' for (int i = 0; i < 2; i++) {',
         '   float fi = float(i);',
         '   float wave = sin(az * (2.0 + fi) + uTime * (0.10 + fi * 0.05) + fi * 2.4)',
         '              + 0.55 * sin(az * 5.0 - uTime * 0.07 + fi * 1.3);',
-        '   float centre = 0.33 + fi * 0.16 + wave * 0.05;',
+        '   float centre = 0.36 + fi * 0.15 - uNight * 0.02 + wave * 0.045;',
         '   float band = exp(-pow((h - centre) * (7.5 - fi * 1.6), 2.0));',
         '   float rays = 0.82 + 0.18 * sin(az * 46.0 + wave * 4.0 + uTime * 0.35);',
         '   vec3 acol = mix(vec3(0.10,0.95,0.55), vec3(0.15,0.55,1.0), clamp((h - centre) * 3.0 + 0.5, 0.0, 1.0));',
         '   acol = mix(acol, vec3(0.62,0.25,0.95), smoothstep(0.55,0.95,h) * 0.55);',
-        '   col += acol * band * rays * (0.40 - fi * 0.11) * uAurora * smoothstep(0.05,0.22,h);',
+        '   col += acol * band * rays * (0.40 - fi * 0.11) * uAurora * (1.0 + uNight * 0.20) * smoothstep(0.05,0.20,h);',
         ' }',
         ' gl_FragColor = vec4(col, 1.0); }'
       ].join('\n')
@@ -161,7 +167,7 @@ var World = (function () {
     geo.rotateX(-Math.PI / 2);
     var mat = new THREE.ShaderMaterial({
       transparent: true, fog: false,
-      uniforms: { uTime: { value: 0 }, sunDir: { value: SUN_DIR } },
+      uniforms: { uTime: { value: 0 }, sunDir: { value: SUN_DIR }, uNight: { value: 0 } },
       vertexShader: [
         'varying vec3 vWorld; uniform float uTime;',
         'void main(){ vec4 wp = modelMatrix * vec4(position, 1.0);',
@@ -170,7 +176,7 @@ var World = (function () {
         ' gl_Position = projectionMatrix * viewMatrix * wp; }'
       ].join('\n'),
       fragmentShader: [
-        'varying vec3 vWorld; uniform float uTime; uniform vec3 sunDir;',
+        'varying vec3 vWorld; uniform float uTime; uniform vec3 sunDir; uniform float uNight;',
         'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }',
         'float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
         ' return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),',
@@ -180,20 +186,26 @@ var World = (function () {
         ' float n1 = noise(p * 0.020 + vec2(uTime * 0.55, uTime * 0.32));',
         ' float n2 = noise(p * 0.055 - vec2(uTime * 0.38, -uTime * 0.61));',
         ' float n3 = noise(p * 0.16 + vec2(-uTime * 0.9, uTime * 0.7));',
-        ' vec3 deep = vec3(0.03,0.22,0.42);',
-        ' vec3 shallow = vec3(0.05,0.42,0.58);',
+        ' vec3 deep = mix(vec3(0.03,0.22,0.42), vec3(0.004,0.03,0.09), uNight);',
+        ' vec3 shallow = mix(vec3(0.05,0.42,0.58), vec3(0.01,0.09,0.18), uNight);',
         ' vec3 col = mix(deep, shallow, n1 * 0.65 + n2 * 0.35);',
         ' vec3 viewDir = normalize(cameraPosition - vWorld);',
         ' float fres = pow(1.0 - max(viewDir.y, 0.0), 2.2);',
-        ' col = mix(col, vec3(0.98,0.55,0.28), fres * 0.42);',   // sunset reflection
+        ' col = mix(col, mix(vec3(0.98,0.55,0.28), vec3(0.05,0.22,0.30), uNight), fres * 0.42);',   // sky reflection
         ' vec3 nrm = normalize(vec3((n2 - 0.5) * 0.55 + (n3 - 0.5) * 0.3, 1.0,',
         '                           (n1 - 0.5) * 0.55 + (n3 - 0.5) * 0.3));',
         ' vec3 hv = normalize(viewDir + sunDir);',
         ' float spec = pow(max(dot(nrm, hv), 0.0), 260.0);',
-        ' col += vec3(1.0,0.66,0.30) * spec * 2.6;',              // sun glitter path
+        ' col += vec3(1.0,0.66,0.30) * spec * 2.6 * (1.0 - uNight * 0.9);',  // sun glitter path
+        // moon glitter + aurora shimmer on the night sea
+        ' vec3 moonDir = normalize(vec3(0.52, 0.40, 0.50));',
+        ' vec3 mhv = normalize(viewDir + moonDir);',
+        ' col += vec3(0.80,0.88,1.0) * pow(max(dot(nrm, mhv), 0.0), 300.0) * 2.2 * uNight;',
+        ' col += vec3(0.10,0.85,0.50) * smoothstep(0.72,0.97,n2) * fres * 0.35 * uNight;',
+        ' col += vec3(0.20,0.45,1.0) * smoothstep(0.78,0.98,n1) * fres * 0.22 * uNight;',
         ' col += vec3(0.75,0.95,0.85) * smoothstep(0.86,0.98,n3) * 0.10;', // foam flecks
         ' float dist = length(cameraPosition - vWorld);',
-        ' col = mix(col, vec3(0.93,0.62,0.40), smoothstep(4200.0, 16500.0, dist) * 0.75);',
+        ' col = mix(col, mix(vec3(0.93,0.62,0.40), vec3(0.03,0.09,0.17), uNight), smoothstep(4200.0, 16500.0, dist) * 0.75);',
         ' gl_FragColor = vec4(col, 0.96); }'
       ].join('\n')
     });
@@ -271,6 +283,8 @@ var World = (function () {
     var roof = new THREE.MeshLambertMaterial({ color: 0xc0392b });
     var roof2 = new THREE.MeshLambertMaterial({ color: 0x2e4a6b });
     var roof3 = new THREE.MeshLambertMaterial({ color: 0xe67e22 });
+    // warm lit windows: quiet at dawn, glowing village lights at night
+    var windowMat = new THREE.MeshBasicMaterial({ color: 0x8a6a3a });
     function house(x, z, w, d, h, wm, rm, ry) {
       var g = new THREE.Group();
       var body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wm);
@@ -279,6 +293,11 @@ var World = (function () {
       top.position.y = h + h * 0.31; top.rotation.y = Math.PI / 4;
       top.scale.set(w / Math.sqrt(w * w + d * d) * 1.42, 1, d / Math.sqrt(w * w + d * d) * 1.42);
       top.castShadow = true; g.add(top);
+      for (var wi = 0; wi < 4; wi++) {
+        var win = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.4, 0.4), windowMat);
+        win.position.set(-w / 4 + (wi % 2) * w / 2, h * (0.38 + Math.floor(wi / 2) * 0.34), d / 2 + 0.25);
+        g.add(win);
+      }
       g.position.set(x, terrainHeight(x, z), z);
       g.rotation.y = ry || 0;
       group.add(g);
@@ -341,6 +360,12 @@ var World = (function () {
       new THREE.MeshLambertMaterial({ color: 0x7a5c3e }));
     pier.position.set(2260, 3, 980); pier.rotation.y = 0.35;
     group.add(pier);
+    for (var pl = 0; pl < 6; pl++) {
+      var pierLamp = new THREE.Mesh(new THREE.SphereGeometry(1.7, 8, 6), windowMat);
+      var pt = -140 + pl * 56;
+      pierLamp.position.set(2260 + Math.sin(0.35) * pt, 11, 980 + Math.cos(0.35) * pt);
+      group.add(pierLamp);
+    }
     // lighthouse on the north-west point
     var lx = -1980, lz = -1650, ly = Math.max(terrainHeight(lx, lz), 4);
     var lh = new THREE.Group();
@@ -357,6 +382,21 @@ var World = (function () {
     lh.position.set(lx, ly, lz);
     group.add(lh);
     group.userData.lighthouseLamp = lamp;
+    group.userData.windowMat = windowMat;
+    // rotating lighthouse beam, a translucent cone sweeping the bay
+    var beam = new THREE.Mesh(new THREE.ConeGeometry(46, 950, 18, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.10,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    beam.geometry.translate(0, -475, 0);
+    beam.position.set(lx, ly + 80, lz);
+    beam.rotation.z = Math.PI / 2 - 0.06;
+    var beamPivot = new THREE.Group();
+    beamPivot.position.set(lx, ly + 80, lz);
+    beam.position.set(0, 0, 0);
+    beamPivot.add(beam);
+    group.add(beamPivot);
+    group.userData.beamPivot = beamPivot;
+    group.userData.beamMat = beam.material;
     scene.add(group);
     return group;
   }
@@ -444,6 +484,7 @@ var World = (function () {
       sp.position.set(Math.cos(a) * r, 780 + rnd() * 640, Math.sin(a) * r);
       var w = 560 + rnd() * 950;
       sp.scale.set(w, w * 0.34, 1);
+      sp.userData.baseOpacity = mat.opacity;
       group.add(sp);
     }
     scene.add(group);
@@ -504,10 +545,22 @@ var World = (function () {
         dot.position.set(Math.cos(ang) * RING_RADIUS, Math.sin(ang) * RING_RADIUS, 0);
         group.add(dot);
       }
+      // soft radial glow so the golden ring blooms against sky and sea
+      var glowTex = canvasTexture(128, 128, function (g) {
+        var grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+        grad.addColorStop(0, 'rgba(255,220,130,0.85)');
+        grad.addColorStop(0.45, 'rgba(255,190,70,0.32)');
+        grad.addColorStop(1, 'rgba(255,180,60,0)');
+        g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+      });
+      var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true,
+        opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(210, 210, 1);
+      group.add(glow);
       group.position.copy(pos);
       group.lookAt(look);
       scene.add(group);
-      rings.push({ group: group, torus: torus, inner: inner, pillar: pillar, halo: halo,
+      rings.push({ group: group, torus: torus, inner: inner, pillar: pillar, halo: halo, glow: glow,
                    pos: pos, normal: normal, index: i, passed: false });
     });
     return rings;
@@ -521,6 +574,7 @@ var World = (function () {
       ring.inner.material.color.setRGB(1, 0.95, 0.6);
       ring.inner.material.opacity = 0.95;
       ring.halo.material.opacity = 0.16 + pulse * 0.14;
+      if (ring.glow) { ring.glow.material.opacity = 0.42 + pulse * 0.30; ring.glow.material.color.setHex(0xffd98a); }
       ring.pillar.visible = true;
       ring.pillar.material.opacity = 0.07 + pulse * 0.06;
       var s = 1 + pulse * 0.035;
@@ -531,6 +585,7 @@ var World = (function () {
       ring.inner.material.opacity = 0.35;
       ring.halo.material.opacity = 0.05;
       ring.halo.material.color.setHex(0x2ee6a8);
+      if (ring.glow) { ring.glow.material.opacity = 0.13; ring.glow.material.color.setHex(0x2ee6a8); }
       ring.pillar.visible = false;
       ring.group.scale.set(1, 1, 1);
     } else {
@@ -539,9 +594,47 @@ var World = (function () {
       ring.inner.material.opacity = 0.45;
       ring.halo.material.opacity = 0.0;
       ring.halo.material.color.setHex(0xffc93e);
+      if (ring.glow) ring.glow.material.opacity = 0.05;
       ring.pillar.visible = false;
       ring.group.scale.set(1, 1, 1);
     }
+  }
+
+  // ---- golden star pickups strung between the rings -------------------------
+  // Optional detours off the racing line: fly through one for bonus points.
+  function buildStarPickups(scene) {
+    var glowTex = canvasTexture(128, 128, function (g) {
+      var grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(255,235,160,0.95)');
+      grad.addColorStop(0.4, 'rgba(255,205,80,0.38)');
+      grad.addColorStop(1, 'rgba(255,190,60,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    });
+    var stars = [];
+    for (var i = 0; i < RING_DEFS.length; i++) {
+      var a = RING_DEFS[i].p, b = RING_DEFS[(i + 1) % RING_DEFS.length].p;
+      [0.38, 0.72].forEach(function (f, k) {
+        if (i === RING_DEFS.length - 1 && k === 1) return; // keep final approach clean
+        var side = (i + k) % 2 ? 1 : -1;
+        var pos = new THREE.Vector3(
+          a[0] + (b[0] - a[0]) * f + side * 95,
+          a[1] + (b[1] - a[1]) * f + 42 + k * 26,
+          a[2] + (b[2] - a[2]) * f + side * 60);
+        var mesh = new THREE.Mesh(new THREE.OctahedronGeometry(9, 0),
+          new THREE.MeshBasicMaterial({ color: 0xffd23e }));
+        mesh.position.copy(pos);
+        mesh.scale.y = 1.7;
+        scene.add(mesh);
+        var halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true,
+          opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+        halo.scale.set(62, 62, 1);
+        halo.position.copy(pos);
+        scene.add(halo);
+        stars.push({ mesh: mesh, halo: halo, pos: pos, baseY: pos.y,
+                     phase: stars.length * 0.9, taken: false });
+      });
+    }
+    return stars;
   }
 
   // ---- ambient life: balloons, sailboats, wind turbines, bird flocks -------
@@ -716,6 +809,7 @@ var World = (function () {
     animateAmbientLife: animateAmbientLife,
     buildRunway: buildRunway, buildBuildings: buildBuildings,
     buildVegetation: buildVegetation, buildClouds: buildClouds,
-    buildRings: buildRings, setRingState: setRingState
+    buildRings: buildRings, setRingState: setRingState,
+    buildStarPickups: buildStarPickups
   };
 })();

@@ -14,8 +14,11 @@ the aurora curtains. Centre hits and fast combos build the score; time and
 landing quality finish it, with medals and a saved best score.
 
 Three flight modes: **Dawn Patrol** (calm golden light), **Aurora Night**
-(full aurora, score x1.25) and **Storm Run** (gusting crosswinds and
-turbulence, score x1.6). Gusting wind, retractable landing gear (gear up is
+(true night — aurora curtains and moon overhead, lit village windows,
+harbour lamps, a rotating lighthouse beam and aurora shimmer on the sea,
+score x1.25) and **Storm Run** (gusting crosswinds and turbulence, score
+x1.6). Golden star pickups strung between the rings reward detours off the
+racing line. Gusting wind, retractable landing gear (gear up is
 faster; landing gear-up ends badly), wingtip contrails, chase and cockpit
 cameras, and a full glass-cockpit HUD (compass tape, speed/altitude tapes,
 attitude indicator, altimeter, wind and gear readouts, minimap). Procedural

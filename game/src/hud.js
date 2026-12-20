@@ -233,7 +233,8 @@ var HUD = (function () {
 
   function update(s) {
     el.score.textContent = s.score.toLocaleString('en-US');
-    el.ringsLine.textContent = 'RINGS ' + s.ringsDone + ' / ' + s.ringsTotal;
+    el.ringsLine.textContent = 'RINGS ' + s.ringsDone + ' / ' + s.ringsTotal +
+      (s.starsTotal ? '  ·  ★ ' + (s.stars || 0) + ' / ' + s.starsTotal : '');
     el.timeLine.textContent = 'TIME ' + fmtTime(s.time);
     el.combo.textContent = s.combo > 1 ? 'COMBO ×' + s.combo : '';
     el.windLine.textContent = (s.windLabel || 'WIND CALM') + ' · GEAR ' + (s.gearDown ? 'DOWN' : 'UP');

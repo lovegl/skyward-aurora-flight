@@ -2,7 +2,9 @@
 // 12 sky-rings in order around Aurelia Island under sunset and aurora, past
 // hot-air balloons, sailboats, wind turbines and bird flocks, then land home.
 // Three flight modes (Dawn Patrol / Aurora Night / Storm Run), gusting wind,
-// retractable landing gear, wingtip contrails, chase/cockpit cameras,
+// retractable landing gear, wingtip contrails, golden star pickups between
+// the rings, a rotating lighthouse beam, lit village windows at night,
+// chase/cockpit cameras,
 // keyboard + mouse, synthesised WebAudio, no network use.
 'use strict';
 (function () {
@@ -48,6 +50,7 @@
     flocks: World.buildBirdFlocks(scene)
   };
   var rings = World.buildRings(scene);
+  var starPickups = World.buildStarPickups(scene);
   var planeMesh = Plane.build();
   scene.add(planeMesh);
 
@@ -146,19 +149,22 @@
       time: 0, camMode: 'chase', shake: 0, endTimer: 0,
       stall: false, warning: '', prevRingSide: null, nearMissArmed: true,
       landingQuality: 0, crashed: false, propAngle: 0, stallBeepAt: 0,
-      objective: 'Take off from runway 09',
+      objective: 'Take off from runway 09', stars: 0,
       flightMode: selectedMode, gearDown: true,
       windX: 0, windZ: 0, windKnots: 0, gustPhase: Math.random() * 40,
       medal: '', bestScore: bestScore
     };
     rings.forEach(function (r) { r.passed = false; });
+    starPickups.forEach(function (st) {
+      st.taken = false; st.mesh.visible = true; st.halo.visible = true;
+    });
     particles.length = 0;
   }
   // ---- flight modes: Dawn Patrol / Aurora Night / Storm Run -----------------
   var FLIGHT_MODES = {
-    dawn:   { label: 'DAWN PATROL',  scoreMultiplier: 1.0,  windStrength: 0.35, aurora: 0.85 },
-    aurora: { label: 'AURORA NIGHT', scoreMultiplier: 1.25, windStrength: 0.55, aurora: 1.55 },
-    storm:  { label: 'STORM RUN',    scoreMultiplier: 1.6,  windStrength: 2.3,  aurora: 0.35 }
+    dawn:   { label: 'DAWN PATROL',  scoreMultiplier: 1.0,  windStrength: 0.35, aurora: 0.70, night: 0 },
+    aurora: { label: 'AURORA NIGHT', scoreMultiplier: 1.25, windStrength: 0.55, aurora: 1.45, night: 1 },
+    storm:  { label: 'STORM RUN',    scoreMultiplier: 1.6,  windStrength: 2.3,  aurora: 0.45, night: 0.45 }
   };
   var selectedMode = 'dawn';
   var bestScore = 0;
@@ -166,7 +172,30 @@
   function selectFlightMode(name) {
     if (!FLIGHT_MODES[name]) return;
     selectedMode = name;
-    sky.material.uniforms.uAurora.value = FLIGHT_MODES[name].aurora;
+    var fm = FLIGHT_MODES[name];
+    sky.material.uniforms.uAurora.value = fm.aurora;
+    sky.material.uniforms.uNight.value = fm.night;
+    water.material.uniforms.uNight.value = fm.night;
+    // whole-scene lighting follows the mode: golden dawn, moonlit aurora
+    // night with glowing windows, grey storm dusk
+    scene.fog.color.setHex(0xeebd96).lerp(new THREE.Color(0x0a1830), fm.night);
+    hemi.intensity = 0.6 - fm.night * 0.38;
+    hemi.color.setHex(0xbdd8ff).lerp(new THREE.Color(0x5f7fb8), fm.night);
+    hemi.groundColor.setHex(0x8a6b4a).lerp(new THREE.Color(0x1c2a3a), fm.night);
+    sun.intensity = 1.35 - fm.night * 0.92;
+    sun.color.setHex(0xffd9a8).lerp(new THREE.Color(0xa9c4ff), fm.night);
+    renderer.toneMappingExposure = 1.14 - fm.night * 0.10;
+    if (buildings.userData.windowMat) {
+      buildings.userData.windowMat.color.setRGB(
+        0.54 + fm.night * 1.25, 0.42 + fm.night * 0.78, 0.23 + fm.night * 0.28);
+    }
+    if (buildings.userData.beamMat) {
+      buildings.userData.beamMat.opacity = 0.05 + fm.night * 0.13;
+    }
+    clouds.children.forEach(function (c) {
+      c.material.color.setHex(0xffe2c4).lerp(new THREE.Color(0x7d9cc4), fm.night);
+      c.material.opacity = (c.userData.baseOpacity || 0.4) * (1 - fm.night * 0.72);
+    });
     ['modeDawn', 'modeAurora', 'modeStorm'].forEach(function (id) {
       document.getElementById(id).classList.remove('sel');
     });
@@ -190,32 +219,35 @@
     document.getElementById('menu').classList.add('hidden');
     HUD.show();
     if (name === 'cover') {
-      // banked toward ring 6 over the ridge, balloons and turbines below,
-      // aurora curtains overhead, contrails streaming
+      // Aurora Night: banked over the lit village and harbour toward the
+      // golden ring, aurora curtains and moon overhead, stars to collect
       selectFlightMode('aurora'); S.flightMode = 'aurora';
-      S.pos.set(-654, 578, 1172);
-      S.heading = Math.atan2(-350 - S.pos.x, -(1400 - S.pos.z));
-      S.pitch = -0.015; S.roll = -0.38; S.speed = 78; S.throttle = 0.88;
-      S.score = 12450; S.ringsDone = 5; S.combo = 4; S.time = 132.4;
+      S.pos.set(330, 545, 1635);
+      S.heading = Math.atan2(900 - S.pos.x, -(1450 - S.pos.z));
+      S.pitch = 0.02; S.roll = -0.34; S.speed = 78; S.throttle = 0.88;
+      S.score = 16250; S.ringsDone = 6; S.combo = 5; S.time = 151.6; S.stars = 5;
       S.gearDown = false; S.windKnots = 9;
-      for (var j = 0; j < 5; j++) rings[j].passed = true;
+      for (var j = 0; j < 6; j++) rings[j].passed = true;
+      S.objective = 'Thread ring 7 — aurora over the bay';
+      HUD.showMessage('RING 6 / 12  +2,190', 'Combo ×5 — aurora over the bay!', 99);
+    } else if (name === 'rings') {
+      // Dawn Patrol: banked toward ring 6 over the ridge, wind turbines and
+      // a hot-air balloon below, golden star pickups on the racing line
+      selectFlightMode('dawn'); S.flightMode = 'dawn';
+      S.pos.set(-672, 578, 1072);
+      S.heading = Math.atan2(-350 - S.pos.x, -(1400 - S.pos.z));
+      S.pitch = -0.01; S.roll = 0.36; S.speed = 76; S.throttle = 0.86;
+      S.score = 13900; S.ringsDone = 5; S.combo = 4; S.time = 132.4; S.stars = 4;
+      S.gearDown = false; S.windKnots = 12;
+      for (var i = 0; i < 5; i++) rings[i].passed = true;
       S.objective = 'Thread ring 6 — over the ridge';
       HUD.showMessage('RING 5 / 12  +1,875', 'Combo ×4 — dead centre!', 99);
-    } else if (name === 'rings') {
-      // banked chase view: ring 8 ahead over the village, church and harbour
-      S.pos.set(1330, 345, 1015);
-      S.heading = Math.atan2(1780 - S.pos.x, -(950 - S.pos.z));
-      S.pitch = -0.03; S.roll = 0.36; S.speed = 76; S.throttle = 0.86;
-      S.score = 17300; S.ringsDone = 7; S.combo = 5; S.time = 168.2;
-      S.gearDown = false; S.windKnots = 12;
-      for (var i = 0; i < 7; i++) rings[i].passed = true;
-      S.objective = 'Thread ring 8 — over the village';
-      HUD.showMessage('RING 7 / 12  +2,340', 'Combo ×5 — through the village gate', 99);
     } else if (name === 'landing') {
+      selectFlightMode('dawn'); S.flightMode = 'dawn';
       S.pos.set(6, 152, -770);
       S.heading = Math.PI; // southbound, runway 27 ahead
       S.pitch = -0.075; S.roll = 0.05; S.speed = 41; S.throttle = 0.34;
-      S.score = 27850; S.ringsDone = 12; S.combo = 0; S.time = 261.4;
+      S.score = 29850; S.ringsDone = 12; S.combo = 0; S.time = 261.4; S.stars = 11;
       S.gearDown = true; S.windKnots = 6;
       rings.forEach(function (r) { r.passed = true; });
       S.objective = 'Land on the runway to finish';
@@ -433,6 +465,7 @@
     }
 
     checkRing(prevPos);
+    checkStars();
     GameAudio.update(S.throttle, S.speed, true);
   }
 
@@ -543,6 +576,25 @@
     if (dist > World.RING_RADIUS + 160) S.nearMissArmed = true;
   }
 
+  function checkStars() {
+    if (S.onGround) return;
+    starPickups.forEach(function (st) {
+      if (st.taken) return;
+      if (S.pos.distanceTo(st.pos) < 38) {
+        st.taken = true;
+        st.mesh.visible = false; st.halo.visible = false;
+        S.stars++;
+        var gained = Math.round(750 * FLIGHT_MODES[S.flightMode].scoreMultiplier);
+        S.score += gained;
+        burst(st.pos, 0xffd23e, 70, 22, 1.2, 4);
+        burst(st.pos, 0xfff3c4, 40, 14, 1.0, 6);
+        GameAudio.ring(3 + S.stars % 4);
+        HUD.showMessage('★ STAR ' + S.stars + ' / ' + starPickups.length + '  +' + gained.toLocaleString('en-US'),
+          'Golden detour bonus!', 1.6);
+      }
+    });
+  }
+
   function checkFinish(dt) {
     if (S.mode !== 'fly') return;
     if (S.ringsDone >= rings.length && S.onGround && onRunway(S.pos.x, S.pos.z) && S.speed < 7) {
@@ -580,6 +632,7 @@
     document.getElementById('endTitle').textContent = title;
     var lines = 'Score <b>' + S.score.toLocaleString('en-US') + '</b>' +
       ' · Rings <b>' + S.ringsDone + ' / 12</b>' +
+      ' · Stars <b>★ ' + S.stars + ' / ' + starPickups.length + '</b>' +
       ' · Time <b>' + HUD.fmtTime(S.time) + '</b>';
     if (!S.crashed) {
       lines += '<br>Time bonus <b>+' + (S.timeBonus || 0).toLocaleString('en-US') + '</b>' +
@@ -673,6 +726,7 @@
     computeAxes();
     HUD.update({
       score: S.score, ringsDone: S.ringsDone, ringsTotal: rings.length,
+      stars: S.stars, starsTotal: starPickups.length,
       time: S.time, combo: S.combo, objective: S.objective,
       objectiveDist: objectiveDist, throttle: S.throttle,
       headingDeg: headingDeg, knots: S.speed * 1.944, altFt: altFt,
@@ -723,6 +777,17 @@
     // lighthouse lamp pulse, drifting clouds, water shimmer
     var lamp = buildings.userData.lighthouseLamp;
     if (lamp) lamp.material.color.setScalar(0.75 + 0.45 * Math.sin(elapsed * 2.2));
+    if (buildings.userData.beamPivot) {
+      buildings.userData.beamPivot.rotation.y = elapsed * 0.45;
+    }
+    starPickups.forEach(function (st) {
+      if (st.taken) return;
+      st.mesh.rotation.y = elapsed * 2.4 + st.phase;
+      st.mesh.position.y = st.baseY + Math.sin(elapsed * 1.8 + st.phase) * 5;
+      st.halo.position.y = st.mesh.position.y;
+      var hp = 0.62 + 0.28 * Math.sin(elapsed * 3.2 + st.phase);
+      st.halo.material.opacity = hp;
+    });
     clouds.children.forEach(function (c, i) {
       c.position.x += dt * (2.2 + (i % 5) * 0.5);
       if (c.position.x > 8200) c.position.x = -8200;
