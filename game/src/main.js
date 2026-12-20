@@ -19,15 +19,15 @@
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
+  renderer.toneMappingExposure = 1.05;
 
   var scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xeebd96, 4200, 16500);
   var camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.5, 40000);
 
-  var hemi = new THREE.HemisphereLight(0xbdd8ff, 0x8a6b4a, 0.6);
+  var hemi = new THREE.HemisphereLight(0xbdd8ff, 0x8a6b4a, 0.52);
   scene.add(hemi);
-  var sun = new THREE.DirectionalLight(0xffd9a8, 1.35);
+  var sun = new THREE.DirectionalLight(0xffd9a8, 1.22);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1536, 1536);
   sun.shadow.camera.left = -240; sun.shadow.camera.right = 240;
@@ -37,7 +37,10 @@
   scene.add(sun); scene.add(sun.target);
 
   var sky = World.buildAuroraSky(scene);
-  World.buildTerrain(scene);
+  var terrain = World.buildTerrain(scene);
+  World.buildRoadsAndRivers(scene);
+  var peaks = World.buildDistantPeaks(scene);
+  var rainbow = World.buildRainbow(scene);
   var water = World.buildSunGlitterWater(scene);
   World.buildRunway(scene);
   var buildings = World.buildBuildings(scene);
@@ -69,7 +72,7 @@
   puffGrad.addColorStop(1, 'rgba(255,255,255,0)');
   puffCtx.fillStyle = puffGrad; puffCtx.fillRect(0, 0, 64, 64);
   var points = new THREE.Points(pGeo, new THREE.PointsMaterial({
-    size: 2.7, map: new THREE.CanvasTexture(puffCanvas), vertexColors: true,
+    size: 1.9, map: new THREE.CanvasTexture(puffCanvas), vertexColors: true,
     transparent: true, opacity: 0.85, depthWrite: false,
     blending: THREE.AdditiveBlending }));
   points.frustumCulled = false;
@@ -179,12 +182,21 @@
     // whole-scene lighting follows the mode: golden dawn, moonlit aurora
     // night with glowing windows, grey storm dusk
     scene.fog.color.setHex(0xeebd96).lerp(new THREE.Color(0x0a1830), fm.night);
-    hemi.intensity = 0.6 - fm.night * 0.38;
+    hemi.intensity = 0.47 - fm.night * 0.21;
     hemi.color.setHex(0xbdd8ff).lerp(new THREE.Color(0x5f7fb8), fm.night);
     hemi.groundColor.setHex(0x8a6b4a).lerp(new THREE.Color(0x1c2a3a), fm.night);
-    sun.intensity = 1.35 - fm.night * 0.92;
+    sun.intensity = 1.14 - fm.night * 0.74;
     sun.color.setHex(0xffd9a8).lerp(new THREE.Color(0xa9c4ff), fm.night);
-    renderer.toneMappingExposure = 1.14 - fm.night * 0.10;
+    renderer.toneMappingExposure = 1.05 - fm.night * 0.03;
+    if (terrain.material.userData.nightGlow) {
+      terrain.material.userData.nightGlow.value = fm.night * 0.15;
+    }
+    rainbow.userData.mats.forEach(function (m) {
+      m.opacity = m.userData.baseOpacity * (1 - fm.night * 0.94);
+    });
+    peaks.userData.mats.forEach(function (m) {
+      m.color.copy(m.userData.baseColor).multiplyScalar(1 - fm.night * 0.78);
+    });
     if (buildings.userData.windowMat) {
       buildings.userData.windowMat.color.setRGB(
         0.54 + fm.night * 1.25, 0.42 + fm.night * 0.78, 0.23 + fm.night * 0.28);
@@ -193,8 +205,8 @@
       buildings.userData.beamMat.opacity = 0.05 + fm.night * 0.13;
     }
     clouds.children.forEach(function (c) {
-      c.material.color.setHex(0xffe2c4).lerp(new THREE.Color(0x7d9cc4), fm.night);
-      c.material.opacity = (c.userData.baseOpacity || 0.4) * (1 - fm.night * 0.72);
+      c.material.color.setHex(0xfff0dd).lerp(new THREE.Color(0x8fb0d8), fm.night);
+      c.material.opacity = (c.userData.baseOpacity || 0.4) * (1 - fm.night * 0.55);
     });
     ['modeDawn', 'modeAurora', 'modeStorm'].forEach(function (id) {
       document.getElementById(id).classList.remove('sel');
@@ -219,34 +231,40 @@
     document.getElementById('menu').classList.add('hidden');
     HUD.show();
     if (name === 'cover') {
-      // Aurora Night: banked over the lit village and harbour toward the
-      // golden ring, aurora curtains and moon overhead, stars to collect
-      selectFlightMode('aurora'); S.flightMode = 'aurora';
-      S.pos.set(330, 545, 1635);
+      // Golden-hour hero shot: banked low over the patchwork fields and river
+      // toward ring 7, the colourful village, harbour and a balloon beyond,
+      // turquoise bay to the right, snow peaks on the horizon
+      selectFlightMode('dawn'); S.flightMode = 'dawn';
+      S.pos.set(500, 472, 1660);
       S.heading = Math.atan2(900 - S.pos.x, -(1450 - S.pos.z));
-      S.pitch = 0.02; S.roll = -0.34; S.speed = 78; S.throttle = 0.88;
+      S.pitch = 0.03; S.roll = -0.36; S.speed = 78; S.throttle = 0.88;
       S.score = 16250; S.ringsDone = 6; S.combo = 5; S.time = 151.6; S.stars = 5;
       S.gearDown = false; S.windKnots = 9;
       for (var j = 0; j < 6; j++) rings[j].passed = true;
-      S.objective = 'Thread ring 7 — aurora over the bay';
-      HUD.showMessage('RING 6 / 12  +2,190', 'Combo ×5 — aurora over the bay!', 99);
+      S.objective = 'Thread ring 7 — over the village bay';
+      HUD.showMessage('RING 6 / 12  +2,190', 'Combo ×5 — golden hour over the bay!', 99);
+      burst(rings[6].pos.clone().add(new THREE.Vector3(0, 16, 0)), 0xffd23e, 42, 26, 2.6, 4);
+      burst(rings[6].pos.clone().add(new THREE.Vector3(0, 16, 0)), 0x2ee6a8, 28, 20, 2.4, 4);
+      burst(rings[6].pos.clone().add(new THREE.Vector3(0, 16, 0)), 0xff6b9d, 20, 17, 2.3, 4);
     } else if (name === 'rings') {
-      // Dawn Patrol: banked toward ring 6 over the ridge, wind turbines and
-      // a hot-air balloon below, golden star pickups on the racing line
+      // Dawn Patrol: banked toward ring 6 over the ridge, rainbow over the
+      // south-east sea ahead, turbines and a balloon on the racing line
       selectFlightMode('dawn'); S.flightMode = 'dawn';
-      S.pos.set(-672, 578, 1072);
+      S.pos.set(-810, 608, 1000);
       S.heading = Math.atan2(-350 - S.pos.x, -(1400 - S.pos.z));
-      S.pitch = -0.01; S.roll = 0.36; S.speed = 76; S.throttle = 0.86;
+      S.pitch = -0.01; S.roll = 0.44; S.speed = 76; S.throttle = 0.86;
       S.score = 13900; S.ringsDone = 5; S.combo = 4; S.time = 132.4; S.stars = 4;
       S.gearDown = false; S.windKnots = 12;
       for (var i = 0; i < 5; i++) rings[i].passed = true;
       S.objective = 'Thread ring 6 — over the ridge';
       HUD.showMessage('RING 5 / 12  +1,875', 'Combo ×4 — dead centre!', 99);
+      burst(rings[5].pos.clone().add(new THREE.Vector3(0, 14, 0)), 0xffd23e, 38, 24, 2.6, 4);
+      burst(rings[5].pos.clone().add(new THREE.Vector3(0, 14, 0)), 0xff8a3e, 24, 18, 2.4, 4);
     } else if (name === 'landing') {
       selectFlightMode('dawn'); S.flightMode = 'dawn';
-      S.pos.set(6, 152, -770);
+      S.pos.set(18, 136, -690);
       S.heading = Math.PI; // southbound, runway 27 ahead
-      S.pitch = -0.075; S.roll = 0.05; S.speed = 41; S.throttle = 0.34;
+      S.pitch = -0.065; S.roll = 0.06; S.speed = 41; S.throttle = 0.34;
       S.score = 29850; S.ringsDone = 12; S.combo = 0; S.time = 261.4; S.stars = 11;
       S.gearDown = true; S.windKnots = 6;
       rings.forEach(function (r) { r.passed = true; });
@@ -255,13 +273,16 @@
     }
     // staged contrail ribbons so the stills show the speed
     computeAxes();
-    for (var ct = 0; ct < 30; ct++) {
+    for (var ct = 0; ct < 38; ct++) {
       [-1, 1].forEach(function (side) {
-        var back = ct * 4.6;
+        var back = ct * 4.3;
         var tip = S.pos.clone().addScaledVector(_right, side * 11.4)
-          .addScaledVector(_up, -0.5 - ct * 0.055).addScaledVector(_fwd, -1.5 - back);
+          .addScaledVector(_up, -0.5 - ct * 0.06).addScaledVector(_fwd, -1.5 - back);
+        var fade = 1 - ct / 38;
         particles.push({ x: tip.x, y: tip.y, z: tip.z, vx: 0, vy: 0, vz: 0,
-          life: 1.5 - ct * 0.035, maxLife: 3.2, r: 0.55, g: 0.60, b: 0.68, grav: 0 });
+          life: 2.9 - ct * 0.032, maxLife: 3.4,
+          r: (0.95 * fade + 0.10) * 0.48, g: (0.72 * fade + 0.55) * 0.48,
+          b: (0.35 * fade + 0.62) * 0.48, grav: 0 });
       });
     }
     syncPlaneMesh(0);
@@ -654,10 +675,12 @@
     if (S.mode === 'menu') {
       camera.up.set(0, 1, 0);
       var t = performance.now() / 1000;
-      var a = shotMode ? 0.72 : t * 0.14;
-      targetPos = new THREE.Vector3(S.pos.x + Math.sin(a) * 58, S.pos.y + 17 + Math.sin(t * 0.3) * 4,
-        S.pos.z + Math.cos(a) * 58);
-      lookAt = S.pos.clone().add(new THREE.Vector3(0, 3, -6));
+      var a = shotMode ? 0.98 : t * 0.14;
+      var menuDist = shotMode ? 44 : 58;
+      targetPos = new THREE.Vector3(S.pos.x + Math.sin(a) * menuDist,
+        S.pos.y + (shotMode ? 11 : 17 + Math.sin(t * 0.3) * 4),
+        S.pos.z + Math.cos(a) * menuDist);
+      lookAt = S.pos.clone().add(new THREE.Vector3(shotMode ? 13 : 0, 3, -6));
       camPos.lerp(targetPos, snap ? 1 : 1 - Math.exp(-dt * 2.2));
       camera.position.copy(camPos);
       camera.lookAt(lookAt);
@@ -676,9 +699,13 @@
     } else {
       // chase: behind along heading, lifted; keeps horizon mostly level
       var back = new THREE.Vector3(-Math.sin(S.heading), 0, Math.cos(S.heading));
-      var dist = 27 + S.speed * 0.045;
+      var dist = shotMode ? 19.5 + S.speed * 0.030 : 27 + S.speed * 0.045;
       targetPos = S.pos.clone().addScaledVector(back, dist)
-        .add(new THREE.Vector3(0, 8.5 - Math.sin(S.pitch) * 9, 0));
+        .add(new THREE.Vector3(0, (shotMode ? 5.0 : 8.5) - Math.sin(S.pitch) * 9, 0));
+      if (shotMode) {
+        var sideVec = new THREE.Vector3(Math.cos(S.heading), 0, Math.sin(S.heading));
+        targetPos.addScaledVector(sideVec, 3.4);
+      }
       var minY = World.terrainHeight(targetPos.x, targetPos.z) + 3;
       if (targetPos.y < minY) targetPos.y = minY;
       camPos.lerp(targetPos, snap ? 1 : 1 - Math.exp(-dt * 4.2));
@@ -688,7 +715,7 @@
         camera.position.y += (Math.random() - 0.5) * S.shake * 2.2;
       }
       camera.up.set(Math.sin(-S.roll * 0.35), 1, 0).normalize();
-      lookAt = S.pos.clone().addScaledVector(_fwd, 42).add(new THREE.Vector3(0, 2.5, 0));
+      lookAt = S.pos.clone().addScaledVector(_fwd, shotMode ? 34 : 42).add(new THREE.Vector3(0, 2.5, 0));
       camera.lookAt(lookAt);
       camera.fov = lerp(camera.fov, 62 + clamp(S.speed / 132, 0, 1) * 13, Math.min(dt, 0.05) * 3);
     }
@@ -785,7 +812,7 @@
       st.mesh.rotation.y = elapsed * 2.4 + st.phase;
       st.mesh.position.y = st.baseY + Math.sin(elapsed * 1.8 + st.phase) * 5;
       st.halo.position.y = st.mesh.position.y;
-      var hp = 0.62 + 0.28 * Math.sin(elapsed * 3.2 + st.phase);
+      var hp = 0.45 + 0.18 * Math.sin(elapsed * 3.2 + st.phase);
       st.halo.material.opacity = hp;
     });
     clouds.children.forEach(function (c, i) {

@@ -5,11 +5,12 @@ var Plane = (function () {
 
   function build() {
     var group = new THREE.Group();
-    var paint = new THREE.MeshPhongMaterial({ color: 0xf4f6f8, shininess: 90, specular: 0x99bbdd });
-    var accent = new THREE.MeshPhongMaterial({ color: 0xe8432f, shininess: 90, specular: 0xcc9988 });
+    var paint = new THREE.MeshPhongMaterial({ color: 0xe6ebf2, shininess: 55, specular: 0x445566 });
+    var accent = new THREE.MeshPhongMaterial({ color: 0xc91f0e, shininess: 70, specular: 0x774433 });
+    var teal = new THREE.MeshPhongMaterial({ color: 0x0d9488, shininess: 70, specular: 0x33665e });
     var dark = new THREE.MeshPhongMaterial({ color: 0x23272e, shininess: 40 });
-    var glass = new THREE.MeshPhongMaterial({ color: 0x8fd0f2, shininess: 220, specular: 0xffffff,
-      transparent: true, opacity: 0.72 });
+    var glass = new THREE.MeshPhongMaterial({ color: 0x1d6fb8, shininess: 220, specular: 0xffffff,
+      transparent: true, opacity: 0.88 });
     var metal = new THREE.MeshPhongMaterial({ color: 0xb9c2cc, shininess: 140, specular: 0xffffff });
 
     function add(mesh, x, y, z) {
@@ -32,11 +33,16 @@ var Plane = (function () {
     add(fus, 0, 0, 0);
 
     // red cheatline stripe along the fuselage
-    var stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.80, 1.62, 7.6, 22, 1, true, -0.5, 1.0), accent);
+    var stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.81, 1.63, 7.6, 22, 1, true, -0.62, 1.24), accent);
     stripe.rotation.x = Math.PI / 2; stripe.rotation.y = Math.PI;
     add(stripe, 0, -0.15, -0.6);
     var stripe2 = stripe.clone(); stripe2.rotation.y = 0;
     add(stripe2, 0, -0.15, -0.6);
+    [-1, 1].forEach(function (sd) {
+      var pin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 8.6), teal);
+      pin.position.set(sd * 1.62, -0.78, -0.4);
+      group.add(pin);
+    });
 
     // engine cowling + spinner + propeller
     var cowl = add(new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.72, 2.2, 22), accent), 0, 0, -6.6);
@@ -100,9 +106,10 @@ var Plane = (function () {
       ail.position.set(8.2 * sign, -0.58, 0.28);
       group.add(ail);
       // bold racing stripes across the top of each wing, readable from the chase cam
-      [3.4, 5.6].forEach(function (off, k) {
-        var stripeTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 2.5 - k * 0.35),
-          k ? new THREE.MeshPhongMaterial({ color: 0x148f7a, shininess: 90 }) : accent);
+      [2.9, 5.1, 7.3].forEach(function (off, k) {
+        var stripeTop = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.12, 2.6 - k * 0.3),
+          k === 1 ? teal : k === 2
+            ? new THREE.MeshPhongMaterial({ color: 0xf5a623, shininess: 80 }) : accent);
         stripeTop.position.set(off * sign + 0.9 * sign, -0.46, -1.45);
         stripeTop.rotation.y = -0.05 * sign;
         group.add(stripeTop);
@@ -110,6 +117,12 @@ var Plane = (function () {
       return w;
     }
     wing(1); wing(-1);
+    [-1, 1].forEach(function (sd) {
+      var fairing = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 3.1),
+        new THREE.MeshPhongMaterial({ color: 0x39424e, shininess: 40 }));
+      fairing.position.set(sd * 1.9, -0.85, -1.4);
+      group.add(fairing);
+    });
 
     // tail: horizontal stabiliser + fin + rudder stripe
     var stabShape = new THREE.Shape();
@@ -121,6 +134,11 @@ var Plane = (function () {
     stab.position.set(0, 0.42, 8.1);
     stab.castShadow = true;
     group.add(stab);
+    [-1, 1].forEach(function (sd) {
+      var stabTip = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, 1.6), accent);
+      stabTip.position.set(sd * 3.9, 0.45, 8.1);
+      group.add(stabTip);
+    });
     var finShape = new THREE.Shape();
     finShape.moveTo(0, 0); finShape.lineTo(2.9, 0.25); finShape.lineTo(2.2, 3.4);
     finShape.lineTo(0.5, 3.55); finShape.lineTo(-0.7, 1.1); finShape.closePath();
@@ -169,15 +187,32 @@ var Plane = (function () {
     });
 
     // navigation lights: red left, green right, white tail (blink in main loop)
-    var navL = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8),
+    var navL = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
     navL.position.set(-11.55, -0.55, -1.55); group.add(navL);
-    var navR = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8),
+    var navR = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0x2aff66 }));
     navR.position.set(11.55, -0.55, -1.55); group.add(navR);
     var strobe = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0xffffff }));
     strobe.position.set(0, 4.15, 8.3); group.add(strobe);
+
+    var glowCanvas = document.createElement('canvas');
+    glowCanvas.width = glowCanvas.height = 64;
+    var gctx = glowCanvas.getContext('2d');
+    var ggrad = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    ggrad.addColorStop(0, 'rgba(255,255,255,1)');
+    ggrad.addColorStop(0.4, 'rgba(255,255,255,.4)');
+    ggrad.addColorStop(1, 'rgba(255,255,255,0)');
+    gctx.fillStyle = ggrad; gctx.fillRect(0, 0, 64, 64);
+    var glowTex = new THREE.CanvasTexture(glowCanvas);
+    [[-11.55, 0xff2a2a], [11.55, 0x2aff66]].forEach(function (cfg) {
+      var spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: cfg[1],
+        transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending }));
+      spr.scale.set(2.4, 2.4, 1);
+      spr.position.set(cfg[0], -0.55, -1.55);
+      group.add(spr);
+    });
 
     group.userData = { prop: prop, blur: blur, navL: navL, navR: navR, strobe: strobe, gear: gearGroup };
     return group;
